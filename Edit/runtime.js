@@ -116,6 +116,11 @@
     return { type, durationMs: Number(duration) };
   }
   function transitionFrom(args, offset = 0) {
+    if (['pan-left', 'pan-right'].includes(args[offset])) {
+      const zoom = floating(args[offset + 3]);
+      if (args[offset + 2] !== 'zoom' || zoom <= 1 || zoom > 8) throw Error('背景パンの拡大率は1より大きく8以下にしてください');
+      return { ...transitionWith(args[offset], args[offset + 1]), zoom, interpolation: { property: 'pan', from: 0, to: 1 } };
+    }
     if (['fade', 'crossfade', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down'].includes(args[offset])) {
       const duration = args[offset + 1] === undefined ? 500n : integer(args[offset + 1]);
       if (duration < 0n) throw Error('演出時間は0以上でなければなりません');
@@ -216,6 +221,8 @@
       item.gain = interpolation.from + (interpolation.to - interpolation.from) * transition.progress;
     } else if (interpolation.property === 'camera') {
       for (const key of ['zoom', 'focusX', 'focusY']) item[key] = interpolation.from[key] + (interpolation.to[key] - interpolation.from[key]) * transition.progress;
+    } else if (interpolation.property === 'pan') {
+      if (item.pan) item.pan.progress = interpolation.from + (interpolation.to - interpolation.from) * transition.progress;
     }
   }
   function transitionOwners(state, id) {
@@ -428,6 +435,7 @@
       if (actionId) { op.actionId = actionId; op.blocking = true; }
       state.background = {
         asset: op.assetName,
+        ...(['pan-left', 'pan-right'].includes(transition.type) ? { pan: { direction: transition.type, zoom: transition.zoom, progress: 0 } } : {}),
         layer: assignedLayer,
         ...(transition.type !== 'instant' && replacedAsset ? { previousAsset: replacedAsset } : {}),
         transition: beginTransition(state, transition, actionId),
@@ -436,6 +444,7 @@
       state.visualOnly = args.includes('--only') ? { kind: 'background', id: args[0] } : null;
       op.layer = assignedLayer;
       if (actionId) registerAction(state, { id: actionId, kind: 'background-transition', asset: op.assetName, durationMs: transition.durationMs, startedAt: state.logicalTimeMs, blocking: true });
+      sampleTransition(state.background, state.background.transition);
     }
     else if (name === 'bgm') {
       const actionId = `bgm:${++state.revision}`;

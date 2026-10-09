@@ -527,7 +527,7 @@ export class Parser {
       const token = this.current;
       const isCommandWord = token.type === 'word' && (() => {
         switch (command) {
-          case 'bg': return args.length === 0 || args.length === 1 && ['fade', 'crossfade', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down'].includes(token.value);
+          case 'bg': return args.length === 0 || args.length === 1 && ['fade', 'crossfade', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'pan-left', 'pan-right'].includes(token.value) || args.length === 3 && token.value === 'zoom';
           case 'bgm': return args.length === 0;
           case 'show':
             if (args.some((argument) => argument.kind === 'literal' && argument.value === 'fade')) return false;
@@ -576,6 +576,11 @@ export class Parser {
       } else if (command === 'move' && args.length === 0 && token.type === 'word') {
         this.take();
         args.push({ kind: 'literal', value: token.value, line: token.line, column: token.column });
+      } else if (command === 'bg' && args.length === 1 && token.type === 'word' && token.value === 'pan') {
+        this.take(); this.expect('-');
+        const direction = this.expectIdentifier('background pan directionを指定してください');
+        if (!['left', 'right'].includes(direction)) throw this.error('background pan の direction は left、right のいずれかにしてください');
+        args.push({ kind: 'literal', value: `pan-${direction}`, line: token.line, column: token.column });
       } else if (command === 'bg' && args.length === 1 && token.type === 'word' && token.value === 'wipe') {
         this.take();
         this.expect('-');

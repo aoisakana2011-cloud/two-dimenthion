@@ -723,7 +723,7 @@ function renderFlowTestVariables() {
   const uncertain = definitions.filter((variable) => !confirmedFlowDomain(variable.name));
   if (confirmed.length) {
     const group = document.createElement('section'); group.className = 'flow-test-group flow-test-confirmed-group';
-    const heading = document.createElement('div'); heading.className = 'flow-test-group-heading'; heading.textContent = '確定値'; group.append(heading);
+    const heading = document.createElement('div'); heading.className = 'flow-test-group-heading'; heading.textContent = `確定値（${confirmed.length}件・自動適用）`; group.append(heading);
     const list = document.createElement('div'); list.className = 'flow-test-confirmed-list';
     for (const variable of confirmed) {
       const value = displayFlowDomainValue(variable, confirmedFlowDomain(variable.name).values[0]);
@@ -737,14 +737,14 @@ function renderFlowTestVariables() {
   }
   if (uncertain.length) {
     const group = document.createElement('section'); group.className = 'flow-test-group flow-test-uncertain-group';
-    const heading = document.createElement('div'); heading.className = 'flow-test-group-heading'; heading.textContent = '初期値を指定（不確定）'; group.append(heading);
+    const heading = document.createElement('div'); heading.className = 'flow-test-group-heading'; heading.textContent = `不確定（${uncertain.length}件・初期値を指定）`; group.append(heading);
     for (const variable of uncertain) {
       const found = flowDomains[variable.name] || { kind: 'unknown', values: [] };
       const row = document.createElement('label'); row.className = 'flow-test-variable';
       const name = document.createElement('span'); name.textContent = `${variable.name} : ${variable.type}`;
       const info = document.createElement('small'); info.className = 'flow-test-domain';
       const values = found.values.map((value) => displayFlowDomainValue(variable, value));
-      info.textContent = found.kind === 'finite' ? `候補 ${values.length}: ${values.slice(0, 4).join(' / ')}${values.length > 4 ? ' …' : ''}` : 'Unknown';
+      info.textContent = found.kind === 'finite' ? `複数候補（${values.length}通り）: ${values.slice(0, 4).join(' / ')}${values.length > 4 ? ' …' : ''}` : '解析で確定できません';
       info.title = found.kind === 'finite' ? values.join(' / ') : '\u5024\u3092\u7279\u5b9a\u3067\u304d\u306a\u3044\u305f\u3081\u3001\u958b\u59cb\u5024\u3092\u6307\u5b9a\u3067\u304d\u307e\u3059';
       const input = document.createElement('input'); input.type = 'text'; input.autocomplete = 'off'; input.dataset.name = variable.name; input.dataset.type = variable.type; input.dataset.selectionKey = flowTestSelectionKey; input.dataset.domainKind = found.kind; input.dataset.domainValues = JSON.stringify(found.values); input.placeholder = '変更しない場合は空欄';
       if (variable.fields) input.dataset.fields = JSON.stringify(variable.fields);

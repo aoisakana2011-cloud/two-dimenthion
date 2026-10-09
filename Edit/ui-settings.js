@@ -231,25 +231,19 @@
       label.append(select); container.append(label); return;
     }
     if (typeof value === 'number' && (key === 'opacity' || path[0] === 'audio')) {
-      input.type = 'number'; input.min = '0'; input.max = '1'; input.step = '0.01'; input.value = String(value);
       const row = document.createElement('div'); row.className = 'ui-settings-range-row';
       const range = document.createElement('input'); range.type = 'range'; range.min = '0'; range.max = '1'; range.step = '0.01'; range.value = String(value);
+      range.setAttribute('aria-label', humanize(key));
       const output = document.createElement('output'); output.textContent = `${Math.round(value * 100)}%`;
       const apply = raw => {
         const next = Number(raw);
         if (!Number.isFinite(next) || next < 0 || next > 1) return;
-        input.value = String(next); range.value = String(next); output.textContent = `${Math.round(next * 100)}%`;
-        input.classList.remove('invalid'); fieldInvalid = Boolean(fields.querySelector('.invalid'));
+        range.value = String(next); output.textContent = `${Math.round(next * 100)}%`;
+        fieldInvalid = Boolean(fields.querySelector('.invalid'));
         setPath(draftTheme, path, next); changed(); renderPreview();
       };
-      input.addEventListener('input', () => {
-        const next = input.value === '' ? NaN : Number(input.value);
-        if (!Number.isFinite(next) || next < 0 || next > 1) { input.classList.add('invalid'); fieldInvalid = true; changed(); return; }
-        apply(next);
-      });
-      input.addEventListener('blur', () => { if (input.classList.contains('invalid')) input.value = String(getPath(draftTheme, path)); });
       range.addEventListener('input', () => apply(range.value));
-      row.append(input, range, output); label.append(row); container.append(label); return;
+      row.append(range, output); label.append(row); container.append(label); return;
     }
     if (typeof value === 'number') {
       input.type = 'number'; input.value = String(value); input.step = Number.isInteger(value) ? '1' : '0.01';
@@ -284,18 +278,20 @@
     input.addEventListener('blur', commit);
     label.append(input); container.append(label);
   }
-  function renderValue(container, key, value, path) {
+  function renderValue(container, key, value, path, flatten = false) {
     if (Array.isArray(value) && value.some(item => item && typeof item === 'object')) {
-      const group = document.createElement('fieldset'); group.className = 'ui-settings-fieldset';
-      const legend = document.createElement('legend'); legend.textContent = humanize(key); group.append(legend);
-      value.forEach((item, index) => renderValue(group, `${key} ${index + 1}`, item, [...path, index]));
-      container.append(group); return;
+      value.forEach((item, index) => renderValue(container, String(index + 1), item, [...path, index]));
+      return;
     }
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-      const group = document.createElement('fieldset'); group.className = 'ui-settings-fieldset';
-      const legend = document.createElement('legend'); legend.textContent = humanize(key); group.append(legend);
+      const group = flatten ? container : document.createElement('fieldset');
+      if (!flatten) {
+        group.className = 'ui-settings-fieldset';
+        const legend = document.createElement('legend'); legend.textContent = humanize(key); group.append(legend);
+      }
       for (const [childKey, childValue] of Object.entries(value)) renderValue(group, childKey, childValue, [...path, childKey]);
-      container.append(group); return;
+      if (!flatten) container.append(group);
+      return;
     }
     if (Array.isArray(value)) { addPrimitiveEditor(container, key, value, path); return; }
     addPrimitiveEditor(container, key, value, path);
@@ -319,7 +315,7 @@
       if (value === undefined) {
         const note = document.createElement('p'); note.className = 'ui-settings-empty'; note.textContent = `${path.at(-1)} は未設定です。必要な場合は JSON 詳細から追加できます。`; fields.append(note); continue;
       }
-      renderValue(fields, path.at(-1), value, path);
+      renderValue(fields, path.at(-1), value, path, true);
     }
     fieldInvalid = false;
     changed();

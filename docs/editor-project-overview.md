@@ -3,7 +3,7 @@
 更新日: 2026-09-30  
 対象: このリポジトリにあるエディター、TDS言語、解析・コンパイラー、Browser/Nativeプレイヤー、作品設定と配布処理。
 
-> この文書は将来案ではなく、現行ソースを読んでまとめた実装仕様です。設定例や画面が存在するだけで、実機能が実装されているとは判断していません。根拠となる主な実装箇所は各節に記載します。言語の細かな構文は [構文リファレンス](../syntax-draft.md) が正本です。
+> この文書は将来案ではなく、現行ソースを読んでまとめた実装仕様です。設定例や画面が存在するだけで、実機能が実装されているとは判断していません。根拠となる主な実装箇所は各節に記載します。言語の細かな構文は [構文リファレンス](syntax-reference.md) が正本です。
 
 ## 1. 企画概要
 
@@ -181,7 +181,7 @@ BrowserはHTMLAudioElement/Web Audio経路でBGMのgain transition、チャン�
 ## 10. 参照先
 
 - [README](../README.md) — 開発・起動・packの入口
-- [構文リファレンス](../syntax-draft.md) — TDS文法の詳細
+- [構文リファレンス](syntax-reference.md) — TDS文法の詳細
 - [標準ライブラリ](../std/README.md) — `std/`、組込text/list、math/motion
 - [画面UI README](../Title/setting/screens/README.md) — 現行実装との差分は本書9節を参照
 - [Native README](../native/README.md) — Nativeビルド・実行
@@ -368,7 +368,7 @@ BrowserのPlaywright等が使えるtestは一時作品を作り、ブラウザ�
 
 ## 18. TDSコマンド・宣言の実用目録
 
-ここでは「命令文」と「宣言」「式中で呼ぶ関数」を分ける。`src/parser/parser.ts`が語句をASTにし、`src/checker/type-checker.ts`が引数型・数・値域を確認し、`src/compiler/compiler.ts`が`command`または制御命令にする。利用者向けの全構文表は [`syntax-draft.md`の命令一覧](../syntax-draft.md#21-命令一覧) が詳細である。
+ここでは「命令文」と「宣言」「式中で呼ぶ関数」を分ける。`src/parser/parser.ts`が語句をASTにし、`src/checker/type-checker.ts`が引数型・数・値域を確認し、`src/compiler/compiler.ts`が`command`または制御命令にする。利用者向けの全構文表は [構文リファレンス](syntax-reference.md) が詳細である。
 
 ### 18.1 ファイル先頭で行う宣言
 
@@ -497,6 +497,6 @@ Pure builtinはAnalyzerのconstant folding／副作用推定でも特別扱い�
 
 ### 18.7 構文リファレンスとの検査を継続する箇所
 
-言語機能を足したときは、最低限、`parser.ts`の受理形、`type-checker.ts`の型・範囲、`analyzer.ts`の定数／副作用解釈、`compiler.ts`のIR化、Browser `runtime.js`、Native `runtime.hpp`、補完／tooltip、`syntax-draft.md`、unit/differential/GUI testsを照合する。文書に構文があるだけ、Browser runtimeだけにあるだけ、compilerが任意call名を保持するだけでは、TDS機能として完成とはみなさない。
+言語機能を足したときは、最低限、`parser.ts`の受理形、`type-checker.ts`の型・範囲、`analyzer.ts`の定数／副作用解釈、`compiler.ts`のIR化、Browser `runtime.js`、Native `runtime.hpp`、補完／tooltip、`syntax-reference.md`、unit/differential/GUI testsを照合する。文書に構文があるだけ、Browser runtimeだけにあるだけ、compilerが任意call名を保持するだけでは、TDS機能として完成とはみなさない。
 
 pure builtinの `list.remove_all(xs, x)` と `text.join(xs, separator)` はO(n)で結果を作る。`list.remove_all` は新しいlistを返し、`xs`を変更しない。各intrinsicは最大100,000要素を処理し、それを超える入力には共通のloop-limit errorを返す。

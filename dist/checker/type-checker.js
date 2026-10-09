@@ -541,6 +541,22 @@ function checkCommand(name, args, variables, ctx, locStr) {
         case 'bg': {
             validateOnlySuffix();
             const displayArgs = displayArgsWithoutOptions();
+            if (displayArgs.length > 1 && ['pan-left', 'pan-right'].includes(getArgStr(1))) {
+                if (displayArgs.length !== 5 || getArgStr(3) !== 'zoom')
+                    throw new TypeCheckError(`${locStr}: bg <ID> pan-left|pan-right <ms> zoom <float> を指定してください`);
+                const asset = findAsset('bg', getArgStr(0));
+                if (!asset || asset.type !== 'bg')
+                    throw new TypeCheckError(`${locStr}: background asset '${getArgStr(0)}' が未定義です`);
+                if (expressionType(displayArgs[2], variables, ctx) !== 'int')
+                    throw new TypeCheckError(`${locStr}: 背景パンの時間は int 型で指定してください`);
+                checkDuration(displayArgs[2], variables, ctx, locStr, '背景パン時間');
+                if (expressionType(displayArgs[4], variables, ctx) !== 'float')
+                    throw new TypeCheckError(`${locStr}: 背景パンの拡大率は float 型で指定してください`);
+                const zoom = staticValue(displayArgs[4], ctx.knownNumbers);
+                if (typeof zoom === 'number' && (!Number.isFinite(zoom) || zoom <= 1 || zoom > 8))
+                    throw new TypeCheckError(`${locStr}: 背景パンの拡大率は1より大きく8以下にしてください`);
+                break;
+            }
             if (displayArgs.length !== 1 && displayArgs.length !== 3)
                 throw new TypeCheckError(`${locStr}: bg <ID> [fade|crossfade|wipe-left|wipe-right|wipe-up|wipe-down <ms>] [--only] を指定してください`);
             const id = getArgStr(0);
@@ -1079,7 +1095,7 @@ function checkStatements(statements, variables, ctx, options) {
                     let target = '';
                     let timed = false;
                     if (child.name === 'bg') {
-                        const start = args.findIndex((arg, index) => index > 0 && arg.kind === 'literal' && ['fade', 'crossfade', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down'].includes(String(arg.value)));
+                        const start = args.findIndex((arg, index) => index > 0 && arg.kind === 'literal' && ['fade', 'crossfade', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'pan-left', 'pan-right'].includes(String(arg.value)));
                         timed = start >= 0;
                         target = 'background-transition';
                     }

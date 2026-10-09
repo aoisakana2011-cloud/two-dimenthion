@@ -1192,6 +1192,18 @@ function syncBackgroundCoverage(element = $('background'), offset = visualBackgr
       2 * (centerY + offsetY - visibleTop) / coverHeight,
       2 * (visibleBottom - centerY - offsetY) / coverHeight);
     scale = Math.max(scaleX, scaleY);
+    const pan = element.dataset.panDirection;
+    if (pan === 'pan-left' || pan === 'pan-right') {
+      scale *= Number(element.dataset.panZoom) || 1;
+      const imageWidth = coverWidth * scale, imageHeight = coverHeight * scale;
+      const progress = Math.max(0, Math.min(1, Number(element.dataset.panProgress) || 0));
+      const fraction = pan === 'pan-left' ? progress : 1 - progress;
+      const left = Math.max(visibleRight - imageWidth, Math.min(visibleLeft, visibleLeft + (visibleRight - visibleLeft - imageWidth) * fraction + offsetX));
+      const top = Math.max(visibleBottom - imageHeight, Math.min(visibleTop, (visibleTop + visibleBottom - imageHeight) / 2 + offsetY));
+      element.style.transformOrigin = 'center center';
+      element.style.transform = `translate(${left + imageWidth / 2 - width / 2}px, ${top + imageHeight / 2 - height / 2}px) scale(${scale})`;
+      return;
+    }
   }
   element.style.transformOrigin = 'center center';
   element.style.transform = `translate(${Number(offset.x) || 0}px, ${Number(offset.y) || 0}px) scale(${scale})`;
@@ -1520,7 +1532,24 @@ async function transitionBackground(src, operation, runtime, decodedImage = null
   const transition = operation?.transition || { type: 'instant', durationMs: 0 };
   const duration = settingOn('ui.effects') ? Math.max(0, Number(transition.durationMs) || 0) : 0;
   const type = transition.type || 'instant';
+  if (type === 'pan-left' || type === 'pan-right') {
+    base.style.backgroundImage = `url("${src}")`;
+    setBackgroundSourceSize(base, preload);
+    visualBackgroundOffset = { x: 0, y: 0 };
+    base.dataset.panDirection = type; base.dataset.panZoom = String(transition.zoom);
+    const set = t => { base.dataset.panProgress = String(t); syncBackgroundCoverage(base); runtime?.reportTransitionProgress(operation?.actionId, t); };
+    set(duration ? 0 : 1);
+    if (duration) {
+      const start = performance.now();
+      await new Promise(resolve => {
+        const tick = now => { const t = Math.min(1, (now - start) / duration); set(t); if (t < 1) requestAnimationFrame(tick); else resolve(); };
+        requestAnimationFrame(tick);
+      });
+    }
+    return;
+  }
   if (!duration || type === 'instant') {
+    delete base.dataset.panDirection; delete base.dataset.panZoom; delete base.dataset.panProgress;
     base.style.backgroundImage = `url("${src}")`;
     setBackgroundSourceSize(base, preload);
     visualBackgroundOffset = { x: 0, y: 0 };
@@ -1545,6 +1574,7 @@ async function transitionBackground(src, operation, runtime, decodedImage = null
   });
   base.style.backgroundImage = `url("${src}")`;
   setBackgroundSourceSize(base, preload);
+  delete base.dataset.panDirection; delete base.dataset.panZoom; delete base.dataset.panProgress;
   visualBackgroundOffset = { x: 0, y: 0 };
   syncBackgroundCoverage(base);
   incoming.remove();
@@ -1945,6 +1975,13 @@ async function restorePlayerState(state, rt) {
   world.style.top = `${zoom ? visualCamera.focusY * (1 - zoom) / zoom : 0}px`;
   applyRenderLayers(state.layers || playerTheme?.layers || DEFAULT_RENDER_LAYERS);
   const backgroundElement = $('background');
+  if (bg?.pan) {
+    backgroundElement.dataset.panDirection = bg.pan.direction;
+    backgroundElement.dataset.panZoom = String(bg.pan.zoom);
+    backgroundElement.dataset.panProgress = String(bg.pan.progress);
+  } else {
+    delete backgroundElement.dataset.panDirection; delete backgroundElement.dataset.panZoom; delete backgroundElement.dataset.panProgress;
+  }
   if (bg?.layer !== undefined) backgroundElement.dataset.layer = String(bg.layer); else delete backgroundElement.dataset.layer;
   visualBackgroundOffset = { x: Number(bg?.offsetX) || 0, y: Number(bg?.offsetY) || 0 };
   backgroundElement.style.backgroundImage = bg?.asset ? `url("${url('bg', bg.asset)}")` : 'none';

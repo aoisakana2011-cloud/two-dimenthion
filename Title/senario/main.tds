@@ -3,7 +3,6 @@
 include "std/math.tds" as math
 include "std/motion/walk.tds" as walk
 include "std/motion/effects.tds" as motion
-
 asset bg bedroom = "asset/bg/room.jpg"
 asset bg kitchen = "asset/bg/ktichin.png"
 asset bg entrance = "asset/bg/home_entrance.jpg"

@@ -11,7 +11,10 @@ const domain = (values) => values === null || values.length > LIMIT ? null : uni
 const union = (left, right) => left === null || right === null ? null : domain([...left, ...right]);
 const single = (value) => [value];
 const copy = (state) => new Map(state);
-const { isPureBuiltin } = require('../dist/language/builtins');
+const { isPureBuiltin, isNonMutatingBuiltin } = require('../dist/language/builtins');
+// Debug startup suppresses start() while initializing globals. Screen/display
+// effects and runtime-state reads do not write TDS variable bindings.
+const preservesBindings = name => name === 'start' || isNonMutatingBuiltin(name);
 const get = (state, name) => state.has(name) ? state.get(name) : null;
 const put = (state, name, value) => { const next = copy(state); next.set(name, value); return next; };
 const LOCAL_PREFIX = '\0local:';
@@ -496,7 +499,7 @@ function writes(statements, out = new Set()) {
 
 function hasUserCall(expr) {
   if (!expr || typeof expr !== 'object') return false;
-  if (expr.kind === 'call' && !isPureBuiltin(expr.name)) return true;
+  if (expr.kind === 'call' && !preservesBindings(expr.name)) return true;
   return Object.values(expr).some((value) => Array.isArray(value) ? value.some(hasUserCall) : value && typeof value === 'object' && hasUserCall(value));
 }
 
@@ -510,7 +513,7 @@ function functionWriteEffects(script) {
     let unknown = false;
     const visitExpr = (expr) => {
       if (!expr || typeof expr !== 'object') return;
-      if (expr.kind === 'call' && !isPureBuiltin(expr.name)) calls.add(expr.name);
+      if (expr.kind === 'call' && !preservesBindings(expr.name)) calls.add(expr.name);
       if (expr.kind === 'literal' && typeof expr.value === 'string') {
         for (const match of expr.value.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\(\)\}/g)) calls.add(match[1]);
       }
@@ -526,7 +529,7 @@ function functionWriteEffects(script) {
           while (target?.kind === 'index') target = target.target;
           if (target?.kind === 'variable') writes.add(target.name);
         }
-        if (statement.kind === 'call' && !isPureBuiltin(statement.name)) calls.add(statement.name);
+        if (statement.kind === 'call' && !preservesBindings(statement.name)) calls.add(statement.name);
         if (statement.kind === 'command' && statement.name === 'say'
           && (statement.args[1]?.kind !== 'literal' || typeof statement.args[1].value !== 'string'
             || /\{[A-Za-z_][A-Za-z0-9_]*\(\)\}/.test(statement.args[1].value))) unknown = true;
@@ -596,7 +599,7 @@ function taintCalls(statement, states, mutableNames, functionEffects, context) {
   const calls = new Set();
   const collectCalls = (expr) => {
     if (!expr || typeof expr !== 'object') return;
-    if (expr.kind === 'call' && !['str', 'int', 'float'].includes(expr.name)) calls.add(expr.name);
+    if (expr.kind === 'call' && !preservesBindings(expr.name)) calls.add(expr.name);
     for (const value of Object.values(expr)) {
       if (Array.isArray(value)) value.forEach(collectCalls);
       else if (value && typeof value === 'object') collectCalls(value);
@@ -852,6 +855,7 @@ function runFunctionStatement(statement, input, mutableNames, context) {
 }
 
 function taintFunctionCall(state, name, effect, mutableNames) {
+  if (preservesBindings(name)) return state;
   const next = copy(state);
   if (!effect || effect.unknown) for (const variable of new Set([...next.keys(), ...mutableNames])) next.set(variable, null);
   else for (const variable of effect.writes) if (next.has(variable) || mutableNames.has(variable)) next.set(variable, null);
@@ -1313,7 +1317,7 @@ function analyzeStartDomains(script, sceneName, line, names, staticDeclarations 
     let values = [];
     for (const state of states) { values = union(values, readBinding(state, name)); if (values === null) break; }
     if (values === null) values = configuredDomain(constraints.get(name));
-    result[name] = values === null || !states.length ? { kind: 'unknown', values: [] } : {
+    result[name] = values === null || !values.length || !states.length ? { kind: 'unknown', values: [] } : {
       kind: values.length === 1 ? 'exact' : 'finite',
       values: values.map((item) => typeof item === 'bigint' ? String(item) : typeof item === 'string' ? item : JSON.stringify(item, (_name, value) => typeof value === 'bigint' ? String(value) : value)),
     };

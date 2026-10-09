@@ -1584,6 +1584,8 @@ async function validate(source, name = '', analysis = null, includeProgram = fal
     const { parse } = require('../dist');
     const { analyzeScript } = require('../dist/checker/analyzer');
     const ast = await resolveProjectScript(source, SCENES_ROOT, new Set(), sourceFile);
+    const sceneLocations = ast.scenes.filter(scene => !scene.file || scene.file === sourceFile)
+      .map(scene => ({ name: scene.name, line: scene.line, endLine: scene.endLine }));
     const sourceAssetDiagnostics = await validateSourceAssets(ast, sourceFile);
     const projectAnalysis = analysis || await createProjectAnalysisContext();
     const globalVariables = await globalVariableTable(name, projectAnalysis);
@@ -1596,15 +1598,19 @@ async function validate(source, name = '', analysis = null, includeProgram = fal
     const diagnostics = analyzeScript(analysisScript, sourceFile, context.globals, context.characters);
     if (diagnostics.some((item) => item.severity === 'error') || sourceAssetDiagnostics.some((item) => item.severity === 'error')) {
       const combinedDiagnostics = [...diagnostics, ...sourceAssetDiagnostics].sort((left, right) => (left.line - right.line) || (left.column - right.column));
-      return { ok: false, diagnostics: combinedDiagnostics, error: combinedDiagnostics.find((item) => item.severity === 'error').message };
+      return { ok: false, sceneLocations, diagnostics: combinedDiagnostics, error: combinedDiagnostics.find((item) => item.severity === 'error').message };
     }
     try {
       // Keep live IDE validation on the exact same compiler entry point as
       // /api/compile and the player loader.  This prevents the editor from
       // accepting a script that only the project compiler can reject.
       const program = await compileSource(source, sourceFile, projectAnalysis);
+      const { checkCharacterEdges } = require('./character-edge-check');
+      const { theme } = await playerUiTheme();
+      diagnostics.push(...await checkCharacterEdges(program, theme.screen,
+        asset => inside(ASSETS_ROOT, String(asset).replace(/^asset[\\/]/, '')), sourceFile));
       return {
-        ok: true, diagnostics, statements: ast.body.length, instructions: program.globals.length,
+        ok: true, sceneLocations, diagnostics, statements: ast.body.length, instructions: program.globals.length,
         ...(includeProgram ? { program } : {}),
       };
     } catch (error) {
@@ -1625,7 +1631,7 @@ async function validate(source, name = '', analysis = null, includeProgram = fal
         return { code: 'project-error', severity: 'error', message: entry, file: sourceFile, line: reportedLine, column, endColumn };
       });
       diagnostics.push(...projectDiagnostics);
-      return { ok: false, diagnostics, error: message };
+      return { ok: false, sceneLocations, diagnostics, error: message };
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

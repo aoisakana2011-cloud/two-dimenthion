@@ -637,6 +637,15 @@ say narrator "結果は {ending_text()}"
 
 ### 13.1 背景とBGM
 
+背景だけを拡大して端から端へスライドするには、`pan-left` / `pan-right` を使う。
+
+```tds
+bg school pan-left 3000 zoom 1.2
+bg school pan-right 3000 zoom 1.2
+```
+
+`pan-left` は背景画像を左へ、`pan-right` は右へ移動する。背景をcoverサイズの1.2倍に拡大し、画面端に合わせた位置から反対側の端へ3000 msかけて移動する。拡大率は1より大きく8以下のfloat。完了まで待ち、到達位置と拡大率を保持する。キャラクターと会話欄は動かない。`parallel`、`--layer`、`--only`にも対応する。
+
 ```tds
 bg school
 bgm peaceful

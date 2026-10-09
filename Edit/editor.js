@@ -69,7 +69,7 @@ function deactivateEditorModal(dialog, restoreFocus = true) {
 document.addEventListener('keydown', (event) => {
   const modal = activeEditorModal;
   if (!modal || !modal.dialog.isConnected || event.key !== 'Tab') return;
-  const controls = [...modal.dialog.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')]
+  const controls = [...modal.dialog.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])')]
     .filter((element) => !element.hidden && element.getAttribute('aria-hidden') !== 'true' && element.getClientRects().length);
   if (!controls.length) {
     event.preventDefault();
@@ -411,11 +411,42 @@ function updateHighlight() { if (!highlight) return; highlight.innerHTML = highl
 
 const KEYWORDS = ['scene', 'asset', 'character', 'pose', 'struct', 'int', 'float', 'str', 'dict', 'const', 'global', 'say', 'bg', 'bgm', 'show', 'hide', 'clear', 'play', 'wait', 'effect', 'set', 'unset', 'if', 'elif', 'else', 'and', 'or', 'not', 'for', 'while', 'parallel', 'choice', 'fn', 'return', 'goto', 'include'];
 
-function setStatus(message, kind = '') {
+let statusResetTimer = null;
+let validationErrorStack = [];
+let validationErrorFile = '';
+function updateValidationErrorStack(items, file) {
+  if (validationErrorFile !== file) validationErrorStack = [];
+  validationErrorFile = file;
+  const occurrences = new Map();
+  const current = new Map();
+  for (const item of items) {
+    if (item.severity !== 'error') continue;
+    // Keep an existing error's age when editing shifts its line or column.
+    const identity = JSON.stringify([item.file && item.file !== 'current' ? item.file : file, item.code, item.message]);
+    const occurrence = occurrences.get(identity) || 0;
+    occurrences.set(identity, occurrence + 1);
+    current.set(`${identity}:${occurrence}`, item);
+  }
+  validationErrorStack = validationErrorStack
+    .filter(entry => current.has(entry.key))
+    .map(entry => ({ key: entry.key, item: current.get(entry.key) }));
+  const retained = new Set(validationErrorStack.map(entry => entry.key));
+  for (const [key, item] of current) {
+    if (!retained.has(key)) validationErrorStack.push({ key, item });
+  }
+  return validationErrorStack.at(-1)?.item;
+}
+function setStatus(message, kind = '', duration = 0) {
+  clearTimeout(statusResetTimer);
   if (kind !== 'error') document.querySelector('#runtime-error')?.remove();
   const dot = status.querySelector('.status-dot') || document.createElement('span');
-  status.replaceChildren(dot, document.createTextNode(message));
+  const text = document.createElement('span');
+  text.className = 'status-message';
+  text.textContent = message;
+  status.replaceChildren(dot, text);
   status.className = `status-chip ${kind}`.trim();
+  status.title = message;
+  if (duration > 0) statusResetTimer = setTimeout(() => setStatus('準備完了'), duration);
 }
 
 function splitEditorLines(source) { return String(source ?? '').split(/\r\n|[\r\n\u2028\u2029]/); }
@@ -833,23 +864,24 @@ function renderFileInfo() {
     fileInfo.append(section);
   };
 
-  if (!info.error) {
-    const localRows = (info.localGotos || []).map((target) => {
+  {
+    const localRows = (info.sceneLocations || []).map((target) => {
       const item = document.createElement('li');
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'file-info-link file-info-link-scene';
-      button.textContent = target.scene;
-      button.title = `Go to Scene definition: ${target.scene}`;
-      button.addEventListener('click', () => jumpToScene(target.file, target.scene).catch(showError));
+      button.textContent = target.name;
+      button.title = `Go to Scene definition: ${target.name}`;
+      button.addEventListener('click', () => jumpToLocation({ file: info.path, line: target.line, column: 1 }).catch(showError));
       const meta = document.createElement('small');
       meta.className = 'file-info-target-meta';
-      meta.textContent = `${target.file === info.path ? 'このファイル内' : fileLabel(target.file)}${target.gotoLine ? ` · goto ${target.gotoLine}行` : ''}`;
+      meta.textContent = `${target.line}行`;
       item.append(button, meta);
       return item;
     });
     addSection('local-targets', 'Scenes in this file', localRows.length, localRows);
-
+  }
+  if (!info.error) {
     const targetRows = info.targets.map((target) => {
       const item = document.createElement('li');
       const button = document.createElement('button');
@@ -921,13 +953,6 @@ async function showFileInfo(path) {
   const graph = await request('/api/scene-graph');
   if (!isCurrentRequest()) return;
   const node = graph.nodes.find((item) => item.id === path);
-  if (node?.error) {
-    if (isCurrentRequest()) {
-      fileInfoBase = { path, error: 'syntax error', targets: [], localGotos: [], variables: [], reachable: node.reachable !== false, unreachableRanges: [] };
-      renderFileInfo();
-    }
-    return;
-  }
   let targets = graph.edges.filter((edge) => edge.from === path && edge.kind === 'goto').map((edge) => edge.to);
   let variables = node?.variables || [];
   if ((!node || node.error) && fileInfo) {
@@ -941,7 +966,9 @@ async function showFileInfo(path) {
   }
   if (isCurrentRequest()) {
     const unreachableRanges = fileInfoBase?.path === path ? fileInfoBase.unreachableRanges : [];
-    fileInfoBase = { path, targets: [...new Set(targets)], localGotos: node?.localGotos || [], variables, reachable: node?.reachable !== false, unreachableRanges };
+    const liveScenes = currentVariableAnalysis?.file === path && currentVariableAnalysis.source === editor.value
+      ? currentVariableAnalysis.sceneLocations : null;
+    fileInfoBase = { path, targets: [...new Set(targets)], localGotos: node?.localGotos || [], sceneLocations: liveScenes || node?.sceneLocations || [], variables, reachable: node?.reachable !== false, unreachableRanges, ...(node?.error ? { error: 'syntax error' } : {}) };
     renderFileInfo();
   }
 }
@@ -2685,9 +2712,14 @@ async function validate(providedReport = null, expectedSnapshot = null) {
     file: fileSnapshot,
     source: sourceSnapshot,
     variables: Array.isArray(report?.program?.variables) ? report.program.variables : null,
+    sceneLocations: report.sceneLocations || report.program?.scenes?.filter(scene => !scene.file || normalizedScenePath(scene.file) === normalizedScenePath(fileSnapshot)),
     promise: null,
   };
   diagnostics = Array.isArray(report.diagnostics) ? report.diagnostics : [];
+  if (fileInfoBase && normalizedScenePath(fileInfoBase.path) === normalizedScenePath(fileSnapshot)
+    && Array.isArray(currentVariableAnalysis.sceneLocations)) {
+    fileInfoBase.sceneLocations = currentVariableAnalysis.sceneLocations;
+  }
   // File info is initially populated from the saved scene graph. While a file
   // is being edited that graph can still carry its previous parse error, so
   // let a successful validation of the current buffer supersede that stale
@@ -2754,6 +2786,7 @@ if (fileInfoBase && typeof fileInfoBase === 'object') {
   renderFileInfo();
 }
   if (report.build) showPersistentBuildWarnings(diagnostics);
+  const latestError = updateValidationErrorStack(diagnostics, fileSnapshot);
   if (report.ok) {
     const warningCount = displayedDiagnostics.filter((item) => item.severity === 'warning').length;
     const infoCount = displayedDiagnostics.filter((item) => item.severity === 'info').length;
@@ -2765,12 +2798,16 @@ if (fileInfoBase && typeof fileInfoBase === 'object') {
     else if (report.build) result.textContent = `${summary}\n${report.name}\n${report.path}`;
      else result.textContent = `問題ありません。\nStatements: ${report.statements}\nInstructions: ${report.instructions}`;
     if (report.build) setStatus(`Build complete: ${fileCountLabel} / Warning ${warningCount} / Info ${infoCount}`, warningCount ? 'warning' : 'ok');
-    else setStatus(`Validation complete: Error 0 / Warning ${warningCount} / Info ${infoCount}`, warningCount ? 'warning' : 'ok');
+    else setStatus(warningCount ? `検証完了: 警告 ${warningCount}件` : '検証完了', warningCount ? 'warning' : 'ok', 4000);
   } else {
     const errorCount = diagnostics.filter((item) => item.severity === 'error').length;
     const fileCountLabel = `${report.fileCount} file${report.fileCount === 1 ? '' : 's'}`;
     renderDiagnosticResult(report.build ? `Build failed: Error ${errorCount} / ${fileCountLabel}` : `Analysis error: ${errorCount}`, displayedDiagnostics);
-    setStatus(report.build ? `Build failed: Error ${errorCount} / ${fileCountLabel}` : `Validation error: ${errorCount}`, 'error');
+    if (!latestError) setStatus(report.build ? `Build failed: Error ${errorCount} / ${fileCountLabel}` : '検証エラー', 'error');
+  }
+  if (latestError) {
+    const location = diagnosticForCurrentFile(latestError) ? '' : `${latestError.file} `;
+    setStatus(`${location}${latestError.line || 1}行: ${latestError.message}`, 'error');
   }
   return true;
 }
@@ -3510,13 +3547,10 @@ const horizontalScrollbar = document.querySelector('#editor-horizontal-scrollbar
 const horizontalThumb = horizontalScrollbar?.querySelector('.editor-horizontal-thumb');
 const updateHorizontalScrollbar = () => {
   if (!horizontalScrollbar || !horizontalThumb) return;
-  const editorWrap = editor.closest('.editor-wrap');
-  const trackWidth = Math.max(0, (editorWrap?.clientWidth || 0) - 57);
+  const trackWidth = Math.max(0, editor.clientWidth);
   horizontalScrollbar.style.width = `${trackWidth}px`;
   const maxScroll = Math.max(0, editor.scrollWidth - editor.clientWidth);
-  const minimapWidth = document.querySelector('.app-shell.minimap-hidden') ? 0 : (document.querySelector('#minimap')?.getBoundingClientRect().width || 0);
-  const overlapsMinimap = editor.scrollWidth > editor.clientWidth - minimapWidth + 1;
-  const overflow = overlapsMinimap && !document.querySelector('.app-shell')?.classList.contains('word-wrap-on') && trackWidth > 0;
+  const overflow = maxScroll > 0 && !document.querySelector('.app-shell')?.classList.contains('word-wrap-on') && trackWidth > 0;
   horizontalScrollbar.hidden = !overflow;
   if (!overflow) { editor.closest('.editor-wrap')?.classList.remove('horizontal-scrollbar-visible'); return; }
   const thumbWidth = Math.max(28, trackWidth * editor.clientWidth / editor.scrollWidth);
@@ -3562,27 +3596,55 @@ horizontalScrollbar?.addEventListener('keydown', (event) => {
 const editorWrap = editor.closest('.editor-wrap');
 editorWrap?.addEventListener('pointermove', (event) => { updateHorizontalScrollbar(); if (!horizontalScrollbar?.hidden && event.clientY >= editorWrap.getBoundingClientRect().bottom - 20) editorWrap.classList.add('horizontal-scrollbar-visible'); });
 editorWrap?.addEventListener('pointerleave', () => editorWrap.classList.remove('horizontal-scrollbar-visible'));
-window.addEventListener('resize', updateHorizontalScrollbar);
 const revealCaretBeforeMinimap = () => {
   const shell = document.querySelector('.app-shell');
-  if (shell?.classList.contains('minimap-hidden') || shell?.classList.contains('word-wrap-on')) return;
-  const caret = editor.selectionStart;
+  if (shell?.classList.contains('word-wrap-on')) return;
+  const caret = editor.selectionDirection === 'backward' ? editor.selectionStart : editor.selectionEnd;
   const lineStart = editor.value.lastIndexOf('\n', Math.max(0, caret - 1)) + 1;
   const prefix = editor.value.slice(lineStart, caret);
   const style = getComputedStyle(editor);
-  const canvas = revealCaretBeforeMinimap.canvas || (revealCaretBeforeMinimap.canvas = document.createElement('canvas'));
-  const context = canvas.getContext('2d');
-  context.font = style.font;
-  const textWidth = context.measureText(prefix.replace(/\t/g, '  ')).width;
-  const minimapWidth = document.querySelector('#minimap')?.getBoundingClientRect().width || 0;
-  const visibleRight = editor.clientWidth - minimapWidth - 12;
-  const caretRight = 25 + textWidth - editor.scrollLeft;
-  if (caretRight > visibleRight) editor.scrollLeft += caretRight - visibleRight + 12;
+  let mirror = revealCaretBeforeMinimap.measurementMirror;
+  if (!mirror) {
+    mirror = document.createElement('div');
+    mirror.setAttribute('aria-hidden', 'true');
+    Object.assign(mirror.style, { position: 'fixed', left: '-10000px', top: '0', visibility: 'hidden', whiteSpace: 'pre', width: 'max-content', margin: '0', padding: '0', border: '0', overflow: 'visible' });
+    document.body.append(mirror);
+    revealCaretBeforeMinimap.measurementMirror = mirror;
+  }
+  for (const property of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontKerning', 'fontVariantLigatures', 'letterSpacing', 'wordSpacing', 'lineHeight', 'tabSize']) mirror.style[property] = style[property];
+  mirror.textContent = prefix;
+  const caretMarker = document.createElement('span');
+  caretMarker.style.cssText = 'display:inline-block;width:0;height:1em;padding:0;border:0;margin:0;';
+  mirror.append(caretMarker);
+  const textWidth = caretMarker.getBoundingClientRect().left - mirror.getBoundingClientRect().left;
+  mirror.textContent = '';
+  // The CSS viewport ends before the minimap; trailing textarea padding cannot
+  // provide the scroll range needed to reserve that space in Chromium.
+  const visibleRight = editor.clientWidth;
+  const paddingLeft = Number.parseFloat(style.paddingLeft) || 0;
+  const caretRight = editor.clientLeft + paddingLeft + textWidth - editor.scrollLeft;
+  if (caretRight < paddingLeft) {
+    editor.scrollLeft = Math.max(0, editor.scrollLeft + caretRight - paddingLeft);
+  } else if (caretRight > visibleRight) {
+    const maxScroll = Math.max(0, editor.scrollWidth - editor.clientWidth);
+    editor.scrollLeft = Math.min(maxScroll, editor.scrollLeft + caretRight - visibleRight);
+  }
 };
-editor.addEventListener('input', () => { revealCaretBeforeMinimap(); updateHorizontalScrollbar(); });
-editor.addEventListener('keyup', revealCaretBeforeMinimap);
-editor.addEventListener('click', revealCaretBeforeMinimap);
-document.querySelector('#toggle-word-wrap')?.addEventListener('click', () => requestAnimationFrame(updateHorizontalScrollbar));
+let caretRevealFrame = 0;
+const scheduleCaretReveal = () => {
+  if (caretRevealFrame) return;
+  caretRevealFrame = requestAnimationFrame(() => {
+    caretRevealFrame = 0;
+    revealCaretBeforeMinimap();
+  });
+};
+editor.addEventListener('input', () => { scheduleCaretReveal(); updateHorizontalScrollbar(); });
+editor.addEventListener('keyup', scheduleCaretReveal);
+editor.addEventListener('click', scheduleCaretReveal);
+editor.addEventListener('select', scheduleCaretReveal);
+document.addEventListener('selectionchange', () => { if (document.activeElement === editor) scheduleCaretReveal(); });
+const editorViewportObserver = new ResizeObserver(() => { updateHorizontalScrollbar(); scheduleCaretReveal(); });
+editorViewportObserver.observe(editor);
 editor.addEventListener('scroll', () => { lineNumbers.scrollTop = editor.scrollTop; if (highlight) { highlight.scrollTop = editor.scrollTop; highlight.scrollLeft = editor.scrollLeft; } updateMiniMap(); updateSuggestions(); updateHorizontalScrollbar(); });
 editor.addEventListener('scroll', () => { editorFindHighlights.scrollTop = editor.scrollTop; editorFindHighlights.scrollLeft = editor.scrollLeft; });
 const beginMiddleScroll = (event) => {
@@ -4225,7 +4287,7 @@ const syntaxRecipes = {
   str: { description: '文字列のローカル変数です。', snippet: 'str name = "¦"\n' },
   global: { description: '複数ファイルから参照できる共有変数です。トップレベルで宣言します。', snippet: 'global int score = ¦0\n' },
   say: { description: '本文がString literalから始まる式なら話者を省略でき、narrator として扱います。Variableやfunction callから始める場合は話者を指定します。', snippet: 'say "¦本文"\n' },
-  bg: { description: 'asset bg で宣言済みの背景名を指定します。ここではパスを直接書きません。', snippet: 'bg ¦background\n' },
+  bg: { description: 'asset bg で宣言済みの背景名を指定します。pan-left / pan-right <ms> zoom <float> で背景だけを拡大して端から端へスライドできます。', snippet: 'bg ¦background\n' },
   bgm: { description: 'asset bgm で宣言済みの BGM 名を指定します。', snippet: 'bgm ¦music\n' },
   volume: { description: 'bgm / se / voice の以後の基準音量を0.0〜1.0で設定します。play行のvolumeはその再生だけの指定です。', snippet: 'volume bgm ¦0.5\n' },
   opacity: { description: 'dialog opacityは会話欄の背景面、say行末のopacityはその台詞だけの背景面の不透明度を0.0〜1.0で設定します。', snippet: 'dialog opacity ¦0.85\n' },
@@ -4377,33 +4439,21 @@ async function showProjectSettings() {
   activateEditorModal(dialog, close, opener);
 }
 function showLanguageGuide() {
+  const opener = document.activeElement;
   document.querySelector('.workbench-message')?.remove();
   const dialog = document.createElement('section');
-  dialog.className = 'editor-dialog workbench-message language-guide';
+  dialog.className = 'editor-dialog workbench-message language-guide is-book';
   dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
-  const heading = document.createElement('strong'); heading.textContent = '.tds Syntax Help';
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault(); event.stopPropagation(); dialog.remove();
+  });
+  const heading = document.createElement('h2'); heading.textContent = '.tds Syntax Help';
   const close = document.createElement('button'); close.type = 'button'; close.className = 'guide-close'; close.setAttribute('aria-label', 'ヘルプを閉じる'); close.textContent = '×'; close.onclick = () => dialog.remove();
-  const intro = document.createElement('p'); intro.className = 'guide-intro'; intro.textContent = '構文を検索し、例を確認できます。「Insert into Editor」はカーソル位置にコード例を挿入します。';
-  const reference = document.createElement('a'); reference.href = '/docs/tds-language-and-editor-guide.md'; reference.target = '_blank'; reference.rel = 'noopener'; reference.className = 'guide-reference'; reference.textContent = 'Open Full Syntax Reference';
-  const search = document.createElement('input'); search.className = 'guide-search'; search.type = 'search'; search.placeholder = '構文・型・命令を検索'; search.setAttribute('aria-label', '構文ヘルプを検索');
-  const sections = [
-    ['Minimal Project - Entry Point', 'asset bg room = "asset/bg/room.jpg"\n\nscene main {\n  bg room\n  say narrator "こんにちは"\n}\n\nscene next {\n  say "Next Scene"\n}\n\n# Scene transition\ngoto next', '開始ファイルの最初のsceneから実行します。sceneは自動連続再生されず、次へ進むにはgotoが必要です。命令は上から順番に実行されます。'],
-    ['File Split - include', 'include "std/math.tds" as math\ninclude "common.tds" as common\n\nscene main {\n  wait math.sin(1.0)\n  common.start_route()\n}', 'Include files are modules for reusing declarations and functions. Always add an alias, then call functions as alias.name(...). Use goto "chapter/next.tds" to move to another scenario.'],
-    ['Variables & Types', 'int score = 0\nfloat opacity = 0.85\nbool unlocked = false\nstr route = "common"\nconst int max_score = 10\nglobal list[str] endings = []\n\nset score = score + 1', 'Declare variables with int, float, bool, str, and typed collections. const declarations are immutable; global declarations persist across scenes.'],
-    ['dict · list · struct', 'dict[int] stats = { "hp": 100 }\nlist[str] names = ["綾瀬", "美緒"]\n\nstruct Profile {\n  name: str\n  level: int\n}\nProfile player = { "name": "ユイ", "level": 1 }\nset stats["hp"] = 90\nset player.level = 2', 'dictのkeyは文字列で、valueのtypeは宣言時に固定です。listには同じtypeの値を並べます。struct初期化では定義済みfieldをすべて指定します。indexは0始まりです。'],
-    ['式・関数・戻り値', 'fn clamp_score(value: int) -> int {\n  if value > 100 { return 100 }\n  return value\n}\n\nint score = clamp_score(120)\nstr label = "score={score}"', '関数はトップレベルで宣言し、引数に型、戻り値に->型を指定します。戻り値なしは-> none。式では関数呼び出し、比較、and/or/not、算術演算を使えます。'],
-    ['Dialogue, Variables & Strings', 'int score = 0\nstr route = "common"\n\nset score = score + 1\nsay narrator "点数: {score}"\nsay "点数: " + str(score)\nsay narrator "こんにちは"', '本文がString literalで始まる場合はspeakerを省略でき、narratorが使われます。本文がvariableやfunction callから始まる場合はspeakerを指定します。String interpolationではvariable、dotted field、引数なしfunction callを参照できます。'],
-    ['Background, Character & Image', 'asset bg classroom = "asset/bg/classroom.png"\ncharacter ayase {\n  name = "綾瀬"\n  pose normal = "asset/char/ayase.png"\n}\nasset image logo = "asset/image/logo.png"\n\nscene main {\n  bg classroom\n  show ayase.normal center x+20 y+10 fade 300\n  show image logo right\n  hide ayase fade 200\n}', 'Register assets with asset declarations. Positions are far_left / left / center / right / far_right. show x/y values use px; fade durations use milliseconds. Relative movement uses move character ... / move bg ... by x+... y-... over ... .'],
-    ['分岐・選択肢', 'if score >= 10 and unlocked {\n  goto good_end\n} elif score > 0 {\n  goto normal_end\n} else {\n  goto bad_end\n}\n\nchoice "どうする？" {\n  "進む" { goto next }\n  "待つ" { wait 500 }\n}', '条件はbool式です。choiceの各ラベルに実行ブロックを書きます。選択後は選んだブロックだけを実行し、後続命令へ戻ります。'],
-    ['Loops', 'for i from 1 to 3 {\n  say narrator "{i}回目"\n}\nfor name in names {\n  say narrator name\n}\nwhile score < 3 {\n  set score = score + 1\n}', '数値for loopは両端を含み、stepで刻み幅を指定できます。for item in listは要素を順番に処理します。while loopはconditionがtrueの間繰り返すため、終了条件を更新してください。'],
-    ['音声・動画・音量', 'asset bgm morning = "asset/bgm/morning.ogg"\nasset se door = "asset/se/door.wav"\nasset voice line = "asset/voice/line.ogg"\n\nvolume bgm 0.6\nbgm morning volume 0.8\nplay se door volume 0.5\nplay voice line blocking\nplay video opening\nplay video opening async\nclear bgm', '音量は0.0〜1.0。volumeは以降の基準、再生命令のvolumeはその再生だけに適用します。動画は省略時blockingで終了まで物語と入力を止めます。動画を並行再生する場合はasyncを指定します。voiceは省略時asyncです。'],
-    ['時間・画面効果', 'wait 500\neffect fade black 300\nshow ayase.smile left fade 250\nmove character ayase by x+30 y+10 over 400\nmove bg by x-5 y+0 over 800', 'wait / fade / overの時間はミリ秒の整数です。moveの座標はpx。完了待ちの時間付き命令は合計時間をブロックします。'],
-    ['Standard Library & Runtime State API', 'include "std/math.tds" as math\ninclude "std/motion/walk.tds" as walk\n\nif runtime.state.characters.exists("ayase") {\n  walk.character("ayase", 120.0, 2, 2.0, 6.0)\n}\nfloat x = math.clamp(1.5, 0.0, 1.0)', 'Common modules are std/math, std/text, std/collections, and std/motion. runtime.state reads the current playback state. walk.character moves only Characters proven to be visible; the IDE warns when visibility cannot be proven.'],
-    ['よくあるエラー', 'say narrator "正しい"\nset score = score + 1\n\n# 間違い: score = score + 1\n# 間違い: float ratio = 1\n# 間違い: goto chapter/next.tds', '再代入にはsetが必要です。floatには1.0のようなfloat値を使います。外部ファイルへのgotoは引用符付き相対パス。asset/include/gotoのファイル存在エラーは診断一覧で場所を確認します。'],
-    ['Editor shortcuts', 'Ctrl+S       Save\nCtrl+Z / Ctrl+Y  Undo / Redo\nCtrl+Shift+F  Format current scene\nTab / Shift+Tab  Indent selection\nCtrl+Enter    Build', 'Format / Save / Build run validation. Click a diagnostic to jump to its source location.'],
-  ];
-  const list = document.createElement('div'); list.className = 'guide-sections';
-  const book = document.createElement('div'); book.className = 'guide-book'; book.hidden = true;
+  const header = document.createElement('header'); header.className = 'guide-header'; header.append(heading, close);
+  const search = document.createElement('input'); search.className = 'guide-search'; search.type = 'search'; search.placeholder = '構文・型・命令・説明を検索'; search.setAttribute('aria-label', '構文ヘルプを検索');
+  const toolbar = document.createElement('div'); toolbar.className = 'guide-toolbar'; toolbar.append(search);
+  const book = document.createElement('div'); book.className = 'guide-book';
   const bookIndex = document.createElement('nav'); bookIndex.className = 'guide-book-index'; bookIndex.setAttribute('aria-label', 'Reference sections');
   const bookPage = document.createElement('article'); bookPage.className = 'guide-book-page';
   book.append(bookIndex, bookPage);
@@ -4468,17 +4518,11 @@ function showLanguageGuide() {
     const title = document.createElement('h2'); title.textContent = current.title; bookPage.append(title);
     appendMarkdownBlocks(bookPage, current.body);
   };
-  reference.addEventListener('click', async (event) => {
-    event.preventDefault();
-    if (bookSections && !book.hidden) {
-      intro.hidden = false; list.hidden = false; book.hidden = true; dialog.classList.remove('is-book');
-      search.value = '';
-      reference.textContent = 'Quick Reference';
-      search.placeholder = '構文・型・命令・説明を検索'; return;
-    }
+  const showFullReference = async () => {
+    book.setAttribute('aria-busy', 'true');
     try {
       if (!bookSections) {
-        reference.setAttribute('aria-busy', 'true');
+        bookPage.textContent = '読み込み中…';
         const response = await fetch('/docs/tds-language-and-editor-guide.md');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const source = await response.text(); const parsed = []; let lines = [], title = '.tds Reference', inFence = false;
@@ -4493,33 +4537,14 @@ function showLanguageGuide() {
         if (lines.some(value => value.trim())) parsed.push({ title, body: lines.join('\n') });
         bookSections = parsed.map(section => ({ ...section, searchText: `${section.title}\n${section.body}`.toLocaleLowerCase() }));
       }
-      intro.hidden = true; list.hidden = true; book.hidden = false; dialog.classList.add('is-book');
-      reference.textContent = '簡易ヘルプへ戻る'; search.placeholder = '構文・型・命令・説明を検索';
       selectBookSection(0);
-    } catch (error) { reference.textContent = `読み込めませんでした: ${error.message}`; }
-    finally { reference.removeAttribute('aria-busy'); }
-  });
-  dialog.append(book);
-  dialog.append(heading, close, intro, search, reference, list);
-  sections.forEach(([title, body, descriptionText], index) => {
-    const block = document.createElement('details'); block.className = 'guide-section'; block.dataset.search = `${title} ${body} ${descriptionText}`.toLocaleLowerCase(); if (index === 0) block.open = true;
-    const summary = document.createElement('summary'); summary.textContent = title;
-    const description = document.createElement('p'); description.textContent = descriptionText;
-    const pre = document.createElement('pre'); pre.textContent = body;
-    const actions = document.createElement('div'); actions.className = 'guide-actions';
-    const copy = document.createElement('button'); copy.type = 'button'; copy.textContent = 'コピー';
-    copy.onclick = async () => { try { await navigator.clipboard.writeText(body); copy.textContent = 'コピーしました'; setTimeout(() => { if (copy.isConnected) copy.textContent = 'コピー'; }, 1200); } catch { copy.textContent = 'コピーできません'; } };
-    const insert = document.createElement('button'); insert.type = 'button'; insert.textContent = 'Insert into Editor';
-    insert.onclick = () => { editor.focus(); editor.setRangeText(body, editor.selectionStart, editor.selectionEnd, 'end'); editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: body })); };
-    actions.append(copy, insert);
-    block.append(summary, description, pre, actions); list.append(block);
-  });
-  search.addEventListener('input', () => {
-    if (bookSections && !book.hidden) { selectBookSection(selectedBookSection); return; }
-    const query = search.value.trim().toLocaleLowerCase();
-    list.querySelectorAll('.guide-section').forEach(block => { block.hidden = Boolean(query) && !block.dataset.search.includes(query); if (query && !block.hidden) block.open = true; });
-  });
-  document.body.append(dialog); activateEditorModal(dialog, close);
+    } catch (error) { bookPage.textContent = `読み込めませんでした: ${error.message}`; }
+    finally { book.removeAttribute('aria-busy'); }
+  };
+  dialog.append(header, toolbar, book);
+  search.addEventListener('input', () => { if (bookSections) selectBookSection(selectedBookSection); });
+  document.body.append(dialog); activateEditorModal(dialog, search, opener);
+  showFullReference();
 }
 
 async function showGameScreenSettings() {
@@ -4547,13 +4572,13 @@ async function showGameScreenSettings() {
   const screenSelect = document.createElement('select'); screenSelect.setAttribute('aria-label', '編集する画面');
   const addScreen = document.createElement('button'); addScreen.type = 'button'; addScreen.textContent = '画面を追加';
   const addButton = document.createElement('button'); addButton.type = 'button'; addButton.textContent = 'ボタンを追加';
-  const sourceModeButton = document.createElement('button'); sourceModeButton.type = 'button'; sourceModeButton.textContent = 'HTML/CSSで編集';
+  const sourceModeButton = document.createElement('button'); sourceModeButton.type = 'button'; sourceModeButton.textContent = 'HTML/CSSに変換';
   toolbar.append(screenSelect, scaleModeSelect, previewRatioSelect, addScreen, addButton, sourceModeButton);
   const workspace = document.createElement('div'); workspace.className = 'game-screen-workspace';
   const preview = document.createElement('div'); preview.className = 'game-screen-preview'; preview.setAttribute('aria-label', 'Screen Preview');
   const inspector = document.createElement('div'); inspector.className = 'game-screen-inspector';
   const status = document.createElement('div'); status.className = 'game-screen-status'; status.setAttribute('role', 'status');
-  const save = document.createElement('button'); save.type = 'button'; save.className = 'project-settings-save'; save.textContent = '画面設定を保存';
+  const save = document.createElement('button'); save.type = 'button'; save.className = 'project-settings-save'; save.textContent = '保存';
   const footer = document.createElement('footer'); footer.append(status, save);
   workspace.append(preview, inspector); dialog.append(heading, close, toolbar, workspace, footer); document.body.append(dialog); activateEditorModal(dialog, close, opener);
 
@@ -4571,7 +4596,8 @@ async function showGameScreenSettings() {
   };
   let selectedItem = null;
   let sourceMode = Object.values(config.screens).some(screen => screen.template);
-  if (sourceMode) { sourceModeButton.textContent = 'HTML/CSSが正本'; sourceModeButton.disabled = true; addButton.disabled = true; }
+  const refreshScreenActions = () => { sourceModeButton.hidden = sourceMode; addButton.hidden = sourceMode; };
+  refreshScreenActions();
   const escapeText = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   const createScreenDocument = (id, screen) => {
     config.stylesheet ||= 'screens/shared.css';
@@ -4655,7 +4681,7 @@ async function showGameScreenSettings() {
       try {
         const controls = config.controlSettings && documents[config.controlSettings]
           ? NovelScreenDocument.parseControlSettings(documents[config.controlSettings]) : {};
-        const compiled = NovelScreenDocument.compileScreenDocument(documents[screen.template] || '', documents[config.stylesheet] || '', config.canvas, Object.keys(config.screens), controls);
+        const compiled = NovelScreenDocument.compileScreenDocument(documents[screen.template] || '', documents[config.stylesheet] || '', config.canvas, Object.keys(config.screens), controls, config.controlSkins || {});
         preview.append(NovelScreenDocument.buildScreenDom(compiled.tree, document, {
           scaleX, scaleY, offsetX, offsetY, assetUrl,
           controlDefaults: controls, canSave: true, canContinue: true,
@@ -4774,10 +4800,12 @@ async function showGameScreenSettings() {
           label.append(input); inspector.append(label);
         }
       }
-      const makeInitial = document.createElement('button'); makeInitial.type = 'button'; makeInitial.textContent = 'この画面を開始画面にする'; makeInitial.disabled = config.initial === screenSelect.value;
-      makeInitial.onclick = () => { config.initial = screenSelect.value; refreshScreenOptions(); renderInspector(); };
-      inspector.append(makeInitial);
-      if (screenSelect.value !== 'title' && screenSelect.value !== 'pause') {
+      if (config.initial !== screenSelect.value) {
+        const makeInitial = document.createElement('button'); makeInitial.type = 'button'; makeInitial.textContent = '開始画面にする';
+        makeInitial.onclick = () => { config.initial = screenSelect.value; refreshScreenOptions(); renderInspector(); };
+        inspector.append(makeInitial);
+      }
+      if (screenSelect.value !== config.initial && screenSelect.value !== 'title' && screenSelect.value !== 'pause') {
         const removeScreen = document.createElement('button'); removeScreen.type = 'button'; removeScreen.textContent = 'この画面を削除';
         removeScreen.onclick = () => { if (config.initial === screenSelect.value) return; delete config.screens[screenSelect.value]; for (const candidate of Object.values(config.screens)) for (const item of candidate.items) if (item.action === 'open-screen' && item.target === screenSelect.value) { item.action = 'back'; delete item.target; } refreshScreenOptions(); renderInspector(); render(); };
         inspector.append(removeScreen);
@@ -4798,12 +4826,9 @@ async function showGameScreenSettings() {
   }
   refreshScreenOptions();
   sourceModeButton.addEventListener('click', () => {
-    if (!sourceMode) {
-      for (const [id, screen] of Object.entries(config.screens)) if (!screen.template) createScreenDocument(id, screen);
-      sourceMode = true; sourceModeButton.textContent = 'HTML/CSSが正本'; sourceModeButton.disabled = true; addButton.disabled = true;
-    } else {
-      sourceMode = false; sourceModeButton.textContent = 'HTML/CSSで編集'; addButton.disabled = false;
-    }
+    if (sourceMode) return;
+    for (const [id, screen] of Object.entries(config.screens)) if (!screen.template) createScreenDocument(id, screen);
+    sourceMode = true; refreshScreenActions();
     renderInspector(); render();
   });
   screenSelect.addEventListener('change', () => { selectedItem = null; renderInspector(); render(); });

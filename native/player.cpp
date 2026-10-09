@@ -238,6 +238,7 @@ struct Engine {
     std::string lastVoiceAsset;
     std::string lastVoiceCharacter;
     float backgroundOffsetX = 0, backgroundOffsetY = 0;
+    json backgroundPan = nullptr, previousBackgroundPan = nullptr;
     uint64_t logicalTimeMs = 0;
     bool captureAnimationMidpoints = false;
     json animationMidpoints = json::array();
@@ -844,10 +845,12 @@ struct Engine {
         const float scaleX = float(width) / float(number("screen.width", 1280));
         const float scaleY = float(height) / float(number("screen.height", 720));
         const float focusX=cameraFocusX*scaleX, focusY=cameraFocusY*scaleY;
-        auto backgroundRect = [&](SDL_Texture* texture, float offsetX, float offsetY) {
+        auto backgroundRect = [&](SDL_Texture* texture, float offsetX, float offsetY, const json& pan) {
             float sourceWidth = 0, sourceHeight = 0;
             SDL_GetTextureSize(texture, &sourceWidth, &sourceHeight);
-            const auto cover = native_player::cameraSafeBackgroundCoverRect(
+            const auto cover = pan.is_object() ? native_player::backgroundPanRect(
+                sourceWidth, sourceHeight, float(width), float(height), offsetX * scaleX, offsetY * scaleY,
+                cameraZoom, focusX, focusY, pan.value("zoom", 1.0f), pan.value("progress", 1.0f), pan.value("direction", std::string()) == "pan-left") : native_player::cameraSafeBackgroundCoverRect(
                 sourceWidth, sourceHeight, float(width), float(height),
                 offsetX * scaleX, offsetY * scaleY, cameraZoom, focusX, focusY);
             SDL_FRect rect{cover.x, cover.y, cover.width, cover.height};
@@ -855,10 +858,10 @@ struct Engine {
             rect.w*=cameraZoom; rect.h*=cameraZoom;
             return rect;
         };
-        const auto incomingRect = backgroundRect(background, backgroundOffsetX, backgroundOffsetY);
+        const auto incomingRect = backgroundRect(background, backgroundOffsetX, backgroundOffsetY, backgroundPan);
         if (backgroundTransitionProgress < 1.0f) {
             if (previousBackground) {
-                const auto previousRect = backgroundRect(previousBackground, previousBackgroundOffsetX, previousBackgroundOffsetY);
+                const auto previousRect = backgroundRect(previousBackground, previousBackgroundOffsetX, previousBackgroundOffsetY, previousBackgroundPan);
                 SDL_RenderTexture(renderer, previousBackground, nullptr, &previousRect);
             }
             const auto progress=std::clamp(backgroundTransitionProgress,0.0f,1.0f);
@@ -2032,7 +2035,7 @@ struct Engine {
             }
         }
         json backgroundState = nullptr;
-        if (background) { backgroundState = {{"asset", backgroundAsset}, {"offsetX", backgroundOffsetX}, {"offsetY", backgroundOffsetY}}; if (backgroundLayer) backgroundState["layer"] = *backgroundLayer; }
+        if (background) { backgroundState = {{"asset", backgroundAsset}, {"offsetX", backgroundOffsetX}, {"offsetY", backgroundOffsetY}}; if (backgroundLayer) backgroundState["layer"] = *backgroundLayer; if (backgroundPan.is_object()) backgroundState["pan"] = backgroundPan; }
         json videoState = video ? json{{"asset", videoAsset}, {"layer", videoLayer ? json(*videoLayer) : json(nullptr)}} : json(nullptr);
         json effectState = overlay > 0 ? json{{"type", "fade"}, {"color", overlayColor.r > 127 ? "white" : "black"}, {"opacity", overlay}} : json(nullptr);
         json volumes=json::object(), volumeOverrides=json::object();
@@ -2072,6 +2075,7 @@ struct Engine {
         if(!std::isfinite(cameraZoom)||cameraZoom<0.1f||cameraZoom>8.0f||!std::isfinite(cameraFocusX)||!std::isfinite(cameraFocusY)) throw std::runtime_error("保存データのcamera stateが不正です");
         background = nullptr; previousBackground = nullptr; backgroundAsset.clear();
         backgroundOffsetX = previousBackgroundOffsetX = backgroundOffsetY = previousBackgroundOffsetY = 0;
+        backgroundPan = previousBackgroundPan = nullptr;
         backgroundLayer.reset(); videoLayer.reset();
         visualOnlyKind.clear(); visualOnlyId.clear();
         if(state.contains("visualOnly") && state.at("visualOnly").is_object()) {
@@ -2083,6 +2087,7 @@ struct Engine {
             const auto& bg = state["background"];
             backgroundAsset = bg.value("asset", std::string{});
             backgroundOffsetX = bg.value("offsetX", 0.0f); backgroundOffsetY = bg.value("offsetY", 0.0f);
+            backgroundPan = bg.value("pan", json(nullptr));
             if(bg.contains("layer") && !bg.at("layer").is_null()) backgroundLayer=checkedRenderLayer(bg.at("layer"));
             if (!backgroundAsset.empty()) background = image(asset("bg", backgroundAsset));
         }
@@ -2407,6 +2412,7 @@ struct Engine {
         const auto savedPreviousBackgroundOffsetX = previousBackgroundOffsetX, savedPreviousBackgroundOffsetY = previousBackgroundOffsetY;
         const auto savedBackgroundTransitionProgress = backgroundTransitionProgress;
         const auto savedBackgroundTransitionType = backgroundTransitionType;
+        const auto savedBackgroundPan = backgroundPan, savedPreviousBackgroundPan = previousBackgroundPan;
         const auto savedCameraZoom = cameraZoom, savedCameraFocusX = cameraFocusX, savedCameraFocusY = cameraFocusY;
         const auto savedVisualOnlyKind = visualOnlyKind, savedVisualOnlyId = visualOnlyId;
         const auto savedOverlay = overlay;
@@ -2424,6 +2430,7 @@ struct Engine {
             backgroundOffsetX = savedBackgroundOffsetX; backgroundOffsetY = savedBackgroundOffsetY;
             previousBackgroundOffsetX = savedPreviousBackgroundOffsetX; previousBackgroundOffsetY = savedPreviousBackgroundOffsetY;
             backgroundTransitionProgress = savedBackgroundTransitionProgress; backgroundTransitionType = savedBackgroundTransitionType;
+            backgroundPan = savedBackgroundPan; previousBackgroundPan = savedPreviousBackgroundPan;
             cameraZoom = savedCameraZoom; cameraFocusX = savedCameraFocusX; cameraFocusY = savedCameraFocusY;
             visualOnlyKind = savedVisualOnlyKind; visualOnlyId = savedVisualOnlyId;
             overlay = savedOverlay; overlayColor = savedOverlayColor;
@@ -2454,12 +2461,21 @@ struct Engine {
                 }
                 if (transition == "instant" || !duration) throw std::runtime_error("parallel のbackground変更には時間指定のあるtransitionが必要です");
                 if (!effectsEnabled) duration=0;
-                if (transition != "fade" && transition != "crossfade" && transition != "wipe-left" && transition != "wipe-right" && transition != "wipe-up" && transition != "wipe-down") throw std::runtime_error("parallel のbackground transitionが不正です");
+                const bool pan = transition == "pan-left" || transition == "pan-right";
+                float panZoom = 1.0f;
+                if(pan) {
+                    if(index+1>=args.size() || asText(args,index)!="zoom" || !args.at(index+1).is_number()) throw std::runtime_error("背景パンは zoom <float> を指定してください");
+                    panZoom=args.at(index+1).get<float>();
+                    if(!std::isfinite(panZoom) || panZoom<=1 || panZoom>8) throw std::runtime_error("背景パンの拡大率は1より大きく8以下にしてください");
+                }
+                if (!pan && transition != "fade" && transition != "crossfade" && transition != "wipe-left" && transition != "wipe-right" && transition != "wipe-up" && transition != "wipe-down") throw std::runtime_error("parallel のbackground transitionが不正です");
                 previousBackground = background; previousBackgroundOffsetX = backgroundOffsetX; previousBackgroundOffsetY = backgroundOffsetY;
+                previousBackgroundPan = backgroundPan;
                 background = incoming; backgroundAsset = id; backgroundLayer = commandLayer(args); backgroundOffsetX = backgroundOffsetY = 0;
+                backgroundPan = pan ? json{{"direction",transition},{"zoom",panZoom},{"progress",0.0f}} : json(nullptr);
                 visualOnlyKind.clear(); visualOnlyId.clear();
                 backgroundTransitionType = transition; backgroundTransitionProgress = 0.0f;
-                timed(duration, [this](float progress) { backgroundTransitionProgress = progress; });
+                timed(duration, [this,pan](float progress) { backgroundTransitionProgress = progress; if(pan)backgroundPan["progress"]=progress; });
                 finish.push_back([this] { previousBackground = nullptr; backgroundTransitionProgress = 1.0f; backgroundTransitionType.clear(); });
             } else if (name == "camera") {
                 float fromZoom = cameraZoom, fromX = cameraFocusX, fromY = cameraFocusY;
@@ -2708,14 +2724,24 @@ struct Engine {
             const auto nextLayer=commandLayer(args);
             size_t i=1; std::string transition="instant"; int64_t duration=0;
             if(i<args.size() && args.at(i).is_string() && s(i)!="--only" && s(i)!="--layer") { transition=s(i++); if(i>=args.size() || !args.at(i).is_number_integer()) throw std::runtime_error("background transitionの時間は整数のmsで指定してください"); duration=args.at(i++).get<int64_t>(); }
+            const bool pan = transition == "pan-left" || transition == "pan-right";
+            float panZoom = 1.0f;
+            if(pan) {
+                if(i+1>=args.size() || s(i)!="zoom" || !args.at(i+1).is_number()) throw std::runtime_error("背景パンは zoom <float> を指定してください");
+                panZoom=args.at(i+1).get<float>(); i+=2;
+                if(!std::isfinite(panZoom) || panZoom<=1 || panZoom>8) throw std::runtime_error("背景パンの拡大率は1より大きく8以下にしてください");
+            }
             while(i<args.size()) { if(s(i)=="--only") { ++i; continue; } if(s(i)=="--layer") { i+=2; continue; } throw std::runtime_error("background optionの指定が不正です"); }
-            if(duration<0 || duration>2147483647 || (transition!="instant"&&transition!="fade"&&transition!="crossfade"&&transition!="wipe-left"&&transition!="wipe-right"&&transition!="wipe-up"&&transition!="wipe-down")) throw std::runtime_error("background transitionの指定が不正です");
+            if(duration<0 || duration>2147483647 || (!pan&&transition!="instant"&&transition!="fade"&&transition!="crossfade"&&transition!="wipe-left"&&transition!="wipe-right"&&transition!="wipe-up"&&transition!="wipe-down")) throw std::runtime_error("background transitionの指定が不正です");
             previousBackground=background; previousBackgroundOffsetX=backgroundOffsetX; previousBackgroundOffsetY=backgroundOffsetY;
+            previousBackgroundPan=backgroundPan;
             background=incoming; backgroundAsset=assetName; backgroundLayer=nextLayer; backgroundOffsetX=backgroundOffsetY=0;
+            backgroundPan=pan ? json{{"direction",transition},{"zoom",panZoom},{"progress",duration>0 ? 0.0f : 1.0f}} : json(nullptr);
             visualOnlyKind=only?"background":""; visualOnlyId=backgroundAsset;
             const bool animateTransition=duration>0 && uiSettingValues.value("ui.effects",true);
             backgroundTransitionType=transition; backgroundTransitionProgress=animateTransition?0.0f:1.0f;
-            if(animateTransition) delay(duration,[&](float t){backgroundTransitionProgress=t;});
+            if(animateTransition) delay(duration,[&](float t){backgroundTransitionProgress=t;if(pan)backgroundPan["progress"]=t;});
+            if(pan)backgroundPan["progress"]=1.0f;
             previousBackground=nullptr; backgroundTransitionProgress=1.0f; backgroundTransitionType.clear();
         }
         else if(name=="camera") {

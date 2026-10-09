@@ -76,4 +76,25 @@ inline Rect cameraSafeBackgroundCoverRect(float sourceWidth, float sourceHeight,
         height,
     };
 }
+
+inline Rect backgroundPanRect(float sourceWidth, float sourceHeight,
+                              float canvasWidth, float canvasHeight,
+                              float offsetX, float offsetY, float cameraZoom,
+                              float focusX, float focusY, float panZoom,
+                              float progress, bool left) {
+    const auto base = cameraSafeBackgroundCoverRect(sourceWidth, sourceHeight, canvasWidth, canvasHeight,
+                                                    offsetX, offsetY, cameraZoom, focusX, focusY);
+    const float zoom = std::max(0.0001f, cameraZoom);
+    const float visibleLeft = focusX - focusX / zoom;
+    const float visibleRight = focusX + (canvasWidth - focusX) / zoom;
+    const float visibleTop = focusY - focusY / zoom;
+    const float visibleBottom = focusY + (canvasHeight - focusY) / zoom;
+    const float width = base.width * panZoom, height = base.height * panZoom;
+    const float fraction = left ? std::clamp(progress, 0.0f, 1.0f) : 1.0f - std::clamp(progress, 0.0f, 1.0f);
+    return {
+        std::clamp(visibleLeft + (visibleRight - visibleLeft - width) * fraction + offsetX, visibleRight - width, visibleLeft),
+        std::clamp((visibleTop + visibleBottom - height) / 2.0f + offsetY, visibleBottom - height, visibleTop),
+        width, height,
+    };
+}
 }

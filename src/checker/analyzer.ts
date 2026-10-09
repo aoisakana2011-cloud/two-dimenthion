@@ -2541,7 +2541,7 @@ function analyzeAssetReplacements(
           const intentionalBackgroundTransition = kind === 'bg'
             && command?.name === 'bg'
             && command.args[1]?.kind === 'literal'
-            && ['fade', 'crossfade', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down'].includes(String(command.args[1].value))
+            && ['fade', 'crossfade', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'pan-left', 'pan-right'].includes(String(command.args[1].value))
             && positiveBackgroundTransitionDuration;
           const intentionalBgmCrossfade = kind === 'bgm'
             && command?.name === 'play'

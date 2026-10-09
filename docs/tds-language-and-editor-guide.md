@@ -344,6 +344,15 @@ Layer numbers range from `0` through `7.999`, with at most three decimal places.
 
 背景切替は `fade` / `crossfade` / `wipe-left` / `wipe-right` / `wipe-up` / `wipe-down` を指定できます。遷移中も次の命令へ進まず、時間はミリ秒です。動画の `opacity` は 0.0〜1.0。動画は背景より上、キャラクターより下に描画され、`async` と組み合わせると背後で物語を進行できます。`camera zoom` の焦点座標はゲーム画面（標準1280×720）のpxで、ズームは背景・動画・キャラクター・画像に適用され、会話欄とメニューUIは画面位置に残ります。`dialog visible` は会話欄と選択肢を一時的に隠し、再表示します。背景揺れなどの反復演出は専用命令を増やさず、`move` と `std/motion/effects.tds` の計算関数を組み合わせて表現します。
 
+背景を拡大して左右の端からスライドする演出:
+
+~~~tds
+bg classroom pan-left 3000 zoom 1.2
+bg classroom pan-right 3000 zoom 1.2
+~~~
+
+`pan-left` は画像を左へ、`pan-right` は右へ動かします。時間はms、拡大率はcoverサイズに対する倍率で、1より大きく8以下のfloatです。背景だけが動き、キャラクター・会話欄は動きません。終了まで待ち、終了位置と倍率を保持します。`parallel` 内でも使えます。通常の `bg classroom` で倍率と位置を戻せます。
+
 ## 変数テーブル
 
 `staticVariables` の `type` は `int` / `float` / `str`。`float` の `value`、`min`、`max`、`possibleValues` には有限の小数を指定できます。`min` / `max` は `int` と `float` に指定でき、`str` では使えません。整数は64-bitの正確な値を保つため、安全な整数範囲を超える値は文字列で指定してください。`int` と `float` の演算には暗黙変換がないため `float(i)` を使います。
