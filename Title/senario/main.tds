@@ -133,7 +133,7 @@ scene motion_effects {
   camera zoom 1.25 at 640 360 over 700
   camera zoom 1.12 at 900 330 over 550
   say narrator "ズームアウト中も背景が画面端まで覆われることを確認します。"
-  camera zoom 0.72 at 640 360 over 550
+  camera zoom 0.9 at 640 360 over 550
   camera reset over 650
   say narrator "カメラが元に戻りました。背景遷移を続けます。"
   goto background_transitions

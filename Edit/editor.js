@@ -765,9 +765,10 @@ function showFileContextMenu(event, filePath) {
   hideVariableTooltip();
   const isScene = scenarioRelativePath(filePath) !== null && /\.(tds|txt)$/i.test(filePath);
   const isAsset = filePath.startsWith('asset/');
-  const addAction = (label, action, className = '') => {
+  const addAction = (label, action, className = '', disabled = false) => {
     const button = document.createElement('button'); button.type = 'button'; button.setAttribute('role', 'menuitem'); button.className = className;
     button.textContent = label;
+    button.disabled = disabled;
     button.addEventListener('click', () => { closeFileContextMenu(); action(); });
     fileContextMenu.append(button);
   };
@@ -776,7 +777,7 @@ function showFileContextMenu(event, filePath) {
   if (isScene) {
     const name = scenarioRelativePath(filePath);
     addAction('開く', () => openScene(name).catch(showError));
-    addAction('Open in Right Pane', () => moveTabToRight(name).catch(showError));
+    addAction('Open in Right Pane', () => moveTabToRight(name).catch(showError), '', !canMoveTabToRight(name));
     addAction('View File Info', () => showFileInfo(filePath).catch(showError));
     separator();
   } else if (isAsset) {
@@ -2269,6 +2270,8 @@ function renderEditorTabs(activeName = activeAssetDocument || sceneName?.value) 
     });
     if (!String(name).startsWith('asset/')) {
       const split = document.createElement('button'); split.type = 'button'; split.className = 'editor-tab-split'; split.textContent = '→'; split.title = `Open ${name} in Right Pane`; split.setAttribute('aria-label', `Open ${name} in Right Pane`);
+      split.disabled = !canMoveTabToRight(name);
+      if (split.disabled) split.title = '分割するには左側に別のファイルを開いてください';
       split.addEventListener('click', () => moveTabToRight(name).catch(showError));
       tab.append(select, split);
     } else {
@@ -2283,13 +2286,15 @@ function renderEditorTabs(activeName = activeAssetDocument || sceneName?.value) 
         const next = openTabs[index] || openTabs[index - 1];
         if (next) await openEditorDocument(next); else {
           clearAssetDocumentView();
-          if (sceneName.value && !sceneName.value.startsWith('asset/')) await openEditorDocument(sceneName.value);
+          if (splitTabs.length) clearLeftEditor();
+          else if (sceneName.value && !sceneName.value.startsWith('asset/')) await openEditorDocument(sceneName.value);
           else {
             activeSettingDocument = ''; activeStandardLibraryDocument = '';
             sceneName.value = ''; editor.value = ''; editor.readOnly = false; clearEditorHistory(); updateLineNumbers(); updateHighlight(); updateDirtyState(false);
           }
         }
       }
+      await normalizeSplitPanes();
       renderEditorTabs(activeAssetDocument || sceneName.value);
       renderSplitTabs();
     });
@@ -3112,6 +3117,17 @@ function clearLeftEditor() {
   updateHighlight();
 updateDirtyState(false);
 }
+function openFileCount() {
+  return new Set([...openTabs, ...splitTabs]).size;
+}
+function canMoveTabToRight(name) {
+  return openFileCount() >= 2 && (!openTabs.includes(name) || openTabs.length >= 2);
+}
+async function normalizeSplitPanes() {
+  // Moving back saves a dirty right editor before its iframe is discarded.
+  if (!openTabs.length && splitTabs.length) await moveTabToLeft(activeSplitScene || splitTabs[0]);
+  if (openFileCount() <= 1 && !splitTabs.length && !splitGroup.hidden) closeSplit(true);
+}
 function renderSplitTabs() {
   if (!splitTabsElement) return;
   splitTabsElement.replaceChildren(...splitTabs.map((name) => {
@@ -3123,7 +3139,7 @@ function renderSplitTabs() {
     const move = document.createElement('button'); move.type = 'button'; move.className = 'editor-tab-unsplit'; move.textContent = '←'; move.title = `Move ${name} to Left Pane`; move.setAttribute('aria-label', `Move ${name} to Left Pane`);
     move.addEventListener('click', () => moveTabToLeft(name).catch(showError));
     const close = document.createElement('button'); close.type = 'button'; close.className = 'editor-tab-close'; close.textContent = '×'; close.title = `${name}を閉じる`; close.setAttribute('aria-label', `${name}を閉じる`);
-    close.addEventListener('click', () => closeRightTab(name));
+    close.addEventListener('click', () => closeRightTab(name).catch(showError));
     tab.append(select, move, close);
     return tab;
   }));
@@ -3134,6 +3150,7 @@ function canActivateSplit(name) {
 }
 function openSplitScene(name, skipDirtyCheck = false) {
   if (!splitFrame || !name) return;
+  if (openFileCount() < 2) return false;
   if (!skipDirtyCheck && !canActivateSplit(name)) return false;
   if (!splitTabs.includes(name)) splitTabs.push(name);
   activeSplitScene = name;
@@ -3155,7 +3172,7 @@ function closeSplit(skipDirtyCheck = false) {
   return true;
 }
 async function moveTabToRight(name) {
-  if (!name || !canActivateSplit(name)) return false;
+  if (!name || !canMoveTabToRight(name) || !canActivateSplit(name)) return false;
   if (name === sceneName.value && isDirty) await saveScene();
   const index = openTabs.indexOf(name);
   if (!splitTabs.includes(name)) splitTabs.push(name);
@@ -3188,7 +3205,7 @@ async function moveTabToLeft(name) {
   renderSplitTabs();
   return true;
 }
-function closeRightTab(name) {
+async function closeRightTab(name) {
   const index = splitTabs.indexOf(name);
   if (index < 0) return false;
   if (name === activeSplitScene) {
@@ -3201,6 +3218,8 @@ function closeRightTab(name) {
     if (next) openSplitScene(next, true); else closeSplit(true);
   }
   renderSplitTabs();
+  await normalizeSplitPanes();
+  renderEditorTabs();
   return true;
 }
 async function forgetDeletedScene(name) {
@@ -3217,6 +3236,7 @@ async function forgetDeletedScene(name) {
     const next = splitTabs[rightIndex] || splitTabs[rightIndex - 1];
     if (next) openSplitScene(next, true); else closeSplit(true);
   }
+  await normalizeSplitPanes();
   renderEditorTabs(sceneName.value);
   renderSplitTabs();
 }

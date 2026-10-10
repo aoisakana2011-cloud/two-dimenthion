@@ -619,8 +619,9 @@ struct Engine {
         if (controlSchema.value("shortcutActions", json::array()).is_array()) {
             for (const auto& action : controlSchema.value("shortcutActions", json::array())) if (action.is_string()) configuredShortcutActions.push_back(action.get<std::string>());
         }
-        if (controlSchema.value("shortcutActionLabels", json::object()).is_object()) {
-            for (const auto& [action, label] : controlSchema.value("shortcutActionLabels", json::object()).items()) if (label.is_string()) configuredShortcutActionLabels[action] = label.get<std::string>();
+        const auto shortcutLabels = controlSchema.value("shortcutActionLabels", json::object());
+        if (shortcutLabels.is_object()) {
+            for (const auto& [action, label] : shortcutLabels.items()) if (label.is_string()) configuredShortcutActionLabels[action] = label.get<std::string>();
         }
         const auto theme = readUiTheme(nativeUi);
         playerControls = theme.value("controls", json::object());
@@ -1327,29 +1328,40 @@ struct Engine {
         const bool focusVisible = focused && screenKeyboardFocus;
         const bool active = hovered || focused;
         const int nodeSlotIndex=attrs.contains("data-slot-index")?std::stoi(attrs.at("data-slot-index").get<std::string>())+currentSlotOffset():inheritedSlot;
-        if(nodeSlotIndex>=0 && nodeSlotIndex==selectedSlotIndex){style["border-color"]="#7aa8ec";style["border-width"]="3px";style["background-color"]="#ffffff";}
+        bool selectedPaint = attrs.contains("data-slot-index") && nodeSlotIndex>=0 && nodeSlotIndex==selectedSlotIndex;
+        const bool authoredSelection = !node.value("selectedStyle",json::object()).empty();
+        if(selectedPaint && !authoredSelection){style["border-color"]="#7aa8ec";style["border-width"]="3px";style["background-color"]="#ffffff";}
         const auto nodeAction = attrs.value("data-action",std::string{});
         if ((nodeAction == "auto" && autoPlayActive) || (nodeAction == "skip" && skipActive) || (nodeAction == "hold" && holdActive)) {
-            style["background-color"] = "#5279bd";
-            style["color"] = "#ffffff";
-            style["border-color"] = "#ffffff";
+            selectedPaint = true;
+            if (!authoredSelection) {
+                style["background-color"] = "#5279bd";
+                style["color"] = "#ffffff";
+                style["border-color"] = "#ffffff";
+            }
         }
         if (nodeAction == "setting-value") {
             const auto key = attrs.value("data-target",std::string{});
             const auto targetValue = attrs.value("data-value",std::string{});
             const bool selected = uiSettingValues.contains(key) && ((uiSettingValues.at(key).is_boolean() && uiSettingValues.at(key).get<bool>() == (targetValue == "true")) || (uiSettingValues.at(key).is_string() && uiSettingValues.at(key).get<std::string>() == targetValue));
-            style["background-color"] = selected ? "#ffffff" : "rgba(21,28,43,0.82)";
-            style["color"] = selected ? "#577ac1" : "#e7ebf4";
-            style["border-color"] = selected ? "#d4deef" : "rgba(155,178,217,0.14)";
+            selectedPaint = selected;
+            if (!authoredSelection) {
+                style["background-color"] = selected ? "#ffffff" : "rgba(21,28,43,0.82)";
+                style["color"] = selected ? "#577ac1" : "#e7ebf4";
+                style["border-color"] = selected ? "#d4deef" : "rgba(155,178,217,0.14)";
+            }
         }
         if (node.value("tag",std::string{}) == "button" && attrs.value("data-action",std::string{}) == "slot-page") {
             const auto role = currentScreen().value("role",std::string{});
             const auto key = role == "save-slots" ? "save" : "load";
             const int selectedPage = slotPages.contains(key) ? slotPages.at(key) : 0;
             const int itemPage = std::stoi(attrs.value("data-target",std::string("0")));
-            style["background-color"] = itemPage == selectedPage ? "#ffffff" : "rgba(24,30,44,0.75)";
-            style["color"] = itemPage == selectedPage ? "#5578bd" : "#dce6f5";
-            style["border-color"] = itemPage == selectedPage ? "#ffffff" : "rgba(204,215,236,0.42)";
+            selectedPaint = itemPage == selectedPage;
+            if (!authoredSelection) {
+                style["background-color"] = itemPage == selectedPage ? "#ffffff" : "rgba(24,30,44,0.75)";
+                style["color"] = itemPage == selectedPage ? "#5578bd" : "#dce6f5";
+                style["border-color"] = itemPage == selectedPage ? "#ffffff" : "rgba(204,215,236,0.42)";
+            }
         }
         const int localSlot = attrs.contains("data-slot-index") ? std::stoi(attrs.at("data-slot-index").get<std::string>()) : inheritedSlot;
         const int slotIndex = attrs.contains("data-slot-index") ? localSlot + currentSlotOffset() : localSlot;
@@ -1359,6 +1371,7 @@ struct Engine {
             const auto state = actionItem->value("slotState",std::string("empty"));
             if (node.at("slotStateStyles").contains(state)) for (const auto& [key,value] : node.at("slotStateStyles").at(state).items()) style[key] = value;
         }
+        if (selectedPaint && authoredSelection) for (const auto& [key,value] : node.at("selectedStyle").items()) style[key] = value;
         if (hovered && node.contains("hoverStyle")) for (const auto& [key, value] : node.at("hoverStyle").items()) style[key] = value;
         if (focused && node.contains("focusStyle")) for (const auto& [key, value] : node.at("focusStyle").items()) style[key] = value;
         if (focusVisible && node.contains("focusVisibleStyle")) for (const auto& [key, value] : node.at("focusVisibleStyle").items()) style[key] = value;
@@ -1547,7 +1560,7 @@ struct Engine {
         if (nodeAction=="shortcut-cycle") {
             const auto key="ui.shortcut."+attrs.value("data-target",std::string{});
             const auto action=uiSettingValues.value(key,std::string("none"));
-            textValue=shortcutActionLabel(action)+"  笆ｼ";
+            textValue=shortcutActionLabel(action)+"  \xE2\x96\xBC";
         }
         const auto field = attrs.value("data-slot-field",std::string{});
         if (actionItem && slotIndex >= 0 && !field.empty()) {
@@ -1564,6 +1577,7 @@ struct Engine {
                 }
             }
         } else if (actionItem && attrs.contains("data-slot-index") && node.value("children",json::array()).empty()) textValue = actionItem->value("label",textValue);
+        if (attrs.value("data-role",std::string{}) == "selected-slot-summary") textValue.clear();
         if (!textValue.empty()) {
             auto textColor = screenCssColor(style.value("color",std::string{}),{245,247,248,255});
             textColor.a = Uint8(float(textColor.a)*opacity);
@@ -1581,10 +1595,13 @@ struct Engine {
             const float padLeft=screenCssNumber(style,"padding-left",screenCssNumber(style,"padding",0))*sx;
             const float padTop=screenCssNumber(style,"padding-top",screenCssNumber(style,"padding",0))*sy;
             const float padRight=screenCssNumber(style,"padding-right",screenCssNumber(style,"padding",0))*sx;
-            // CSS block text starts at the top of its content box. Keep the
-            // Native text origin there too; the Browser does not vertically
-            // center ordinary div/span text in a fixed-height rectangle.
+            // Ordinary block text starts at the content-box top; single-line
+            // button text uses the Browser's centered button alignment.
             float tx=rect.x+padLeft, ty=rect.y+padTop;
+            if (node.value("tag",std::string{}) == "button" && textValue.find('\n') == std::string::npos) {
+                const float padBottom = screenCssNumber(style,"padding-bottom",screenCssNumber(style,"padding",0))*sy;
+                ty += std::max(0.0f,(rect.h-padTop-padBottom-float(textHeight))/2.0f);
+            }
             if (style.value("text-align",std::string{}) == "center") tx=rect.x+padLeft+std::max(0.0f,(rect.w-padLeft-padRight-float(textWidth))/2.0f);
             else if (style.value("text-align",std::string{}) == "right") tx=rect.x+std::max(0.0f,rect.w-float(textWidth)-padRight);
             label(textValue,tx,ty,std::max(1,int(fontSize)),textColor,std::max(1.0f,rect.w-padLeft-padRight),rect.h-padTop,lineSkip);
@@ -1611,8 +1628,8 @@ struct Engine {
         }
         if (attrs.value("data-role", std::string{}) == "selected-slot-summary") {
             const auto selected = selectedSlotIndex >= 0 ? readSlot(selectedSlotIndex) : json(nullptr);
-            const auto summary = selectedSlotSummary(selectedSlotIndex,selected,deleteArmedSlotIndex==selectedSlotIndex);
-            label(summary,rect.x+8*sx,rect.y+8*sy,std::max(12,int(12*sy)),{82,96,120,255},rect.w-16*sx,rect.h-16*sy);
+            const auto summary = selectedSlotIndex < 0 ? node.value("text",std::string("Select a Save slot")) : selectedSlotSummary(selectedSlotIndex,selected,deleteArmedSlotIndex==selectedSlotIndex);
+            label(summary,rect.x+8*sx,rect.y+8*sy,std::max(12,int(12*sy)),screenCssColor(style.value("color",std::string{}),{82,96,120,255}),rect.w-16*sx,rect.h-16*sy);
         }
         std::vector<const json*> orderedChildren;
         const auto children = node.find("children");

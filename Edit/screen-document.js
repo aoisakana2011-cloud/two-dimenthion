@@ -409,7 +409,19 @@
     if (Object.hasOwn(node.attrs.style || {}, 'line-height')) lineHeightSpecified = true;
     const nextInherited = { ...inherited };
     for (const key of INHERITED) if (base[key] !== undefined) nextInherited[key] = base[key];
-    node.style = base; node.specifiedStyle = specified; node.hoverStyle = hover; node.focusStyle = focus; node.focusVisibleStyle = focusVisible; node.slotStateStyles = slotStateStyles; node.inherited = nextInherited; node.lineHeightSpecified = lineHeightSpecified;
+    const action = node.attrs['data-action'];
+    const selectedClass = node.attrs['data-slot-index'] !== undefined ? 'save-slot-selected'
+      : action === 'setting-value' ? 'option-selected' : action === 'slot-page' ? 'slot-page-active'
+      : ['auto', 'skip', 'hold'].includes(action) ? 'pause-selected' : '';
+    const selectedStyle = {};
+    if (selectedClass) {
+      const selectedNode = { ...node, attrs: { ...node.attrs, class: `${node.attrs.class || ''} ${selectedClass}` } };
+      const paintKeys = new Set(['color', 'background', 'background-color', 'background-image', 'background-size', 'border', 'border-color', 'border-width', 'opacity']);
+      for (const rule of rules) if (!rule.state && !rule.dataState && matches(selectedNode, rule) && !matches(node, rule)) {
+        for (const [key, value] of Object.entries(rule.declarations)) if (paintKeys.has(key)) selectedStyle[key] = value;
+      }
+    }
+    node.style = base; node.selectedStyle = selectedStyle; node.specifiedStyle = specified; node.hoverStyle = hover; node.focusStyle = focus; node.focusVisibleStyle = focusVisible; node.slotStateStyles = slotStateStyles; node.inherited = nextInherited; node.lineHeightSpecified = lineHeightSpecified;
     node.children.forEach(child => mergeStyles(child, rules, nextInherited, validateSlotStates));
   }
 
@@ -772,7 +784,13 @@
     result.controlSkins = validateControlSkins(result.controlSkins || {});
     const controlSettings = result.controlSettings ? parseControlSettings(documents?.[result.controlSettings]) : {};
     result.controlDefaults = controlSettings;
-    if (result.controlSettings) result.controlSchema = compileControlSchema(controlSettings);
+    if (result.controlSettings) {
+      result.controlSchema = compileControlSchema(controlSettings);
+      for (const [action, label] of Object.entries(result.shortcutActionLabels || {})) {
+        if (!SHORTCUT_ACTIONS.includes(action) || typeof label !== 'string' || !label.trim() || label.length > 48) throw Error('shortcutActionLabelsには既知の操作と48文字以内の表示名を指定してください。');
+        result.controlSchema.shortcutActionLabels[action] = label;
+      }
+    }
     else delete result.controlSchema;
     for (const [screenId, screen] of Object.entries(result.screens || {})) {
       if (!screen.template) continue;
@@ -1034,7 +1052,7 @@
       if (hasLocalSlot) element.dataset.state = slotState;
       const slotStateStyle = slotState ? node.slotStateStyles?.[slotState] || {} : {};
       if (node.attrs?.['data-slot-field']) element.dataset.slotField = node.attrs['data-slot-field'];
-      if (node.tag === 'button') element.type = 'button';
+      if (node.tag === 'button') { element.type = 'button'; element.dataset.screenOpacity = String(node.style.opacity ?? 1); }
       // An empty alt is meaningful: it marks a decorative image. Preserve the
       // attribute itself instead of dropping it through a truthiness check.
       if (Object.hasOwn(node.attrs || {}, 'alt')) element.setAttribute('alt', node.attrs.alt);
@@ -1057,6 +1075,9 @@
         if (actionDisabled && node.attrs?.['data-action'] && !hasLocalSlot) {
           const authoredOpacity = Number(style.opacity ?? 1);
           element.style.opacity = String((Number.isFinite(authoredOpacity) ? authoredOpacity : 1) * 0.45);
+        }
+        if (element.classList.contains('slot-tool-disabled')) {
+          element.style.opacity = String(Number(style.opacity ?? 1) * 0.42);
         }
       };
       if (node.attrs?.['data-slot-field'] && currentSlot !== null) {
@@ -1092,13 +1113,14 @@
           options.onAction?.(node.attrs['data-action'], node.attrs['data-target'], event, actionNode);
         });
       }
-      applyElementStyle({ ...node.style, ...slotStateStyle });
+      const selectedStyle = options.isSelected?.(node, currentSlot) ? node.selectedStyle || {} : {};
+      applyElementStyle({ ...node.style, ...slotStateStyle, ...selectedStyle });
       const hover = node.hoverStyle || {}, focus = node.focusStyle || {}, focusVisible = node.focusVisibleStyle || {};
       if (Object.keys(hover).length || Object.keys(focus).length || Object.keys(focusVisible).length) {
         let pointerActive = false, focusActive = false;
         const update = () => {
           const visible = focusActive && element.matches(':focus-visible');
-          const stateStyle = { ...node.style, ...slotStateStyle, ...(pointerActive ? hover : {}), ...(focusActive ? focus : {}), ...(visible ? focusVisible : {}) };
+          const stateStyle = { ...node.style, ...slotStateStyle, ...selectedStyle, ...(pointerActive ? hover : {}), ...(focusActive ? focus : {}), ...(visible ? focusVisible : {}) };
           for (const key of new Set([...Object.keys(hover), ...Object.keys(focus), ...Object.keys(focusVisible)])) {
             if (stateStyle[key] === undefined) element.style.removeProperty(key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`));
           }

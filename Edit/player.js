@@ -541,7 +541,7 @@ function updateSlotTools(overlay) {
   const summary = overlay.querySelector('[data-role="selected-slot-summary"]');
   const saved = selectedSlotIndex >= 0 ? readSaveSlot(selectedSlotIndex) : null;
   if (summary) summary.textContent = selectedSlotIndex < 0
-    ? 'Select a Save Slot.'
+    ? summary.dataset.emptyLabel || 'Select a Save Slot.'
     : `枠 ${String(selectedSlotIndex + 1).padStart(2, '0')}　${saved ? `${saved.scene || ''}\n${saved.speaker || 'Narrator'}: ${saved.text || ''}\n${formatSavedAt(saved.savedAt || 0)}${saved.locked ? '\n保護中' : ''}` : '空き枠'}`;
   const role = selectedSlotRole();
   const ready = Boolean(saved) && saveSlotState(selectedSlotIndex) === 'ready';
@@ -559,8 +559,9 @@ function updateSlotTools(overlay) {
     const button = overlay.querySelector(`[data-action="${action}"]`);
     if (!button) continue;
     button.disabled = !enabled;
+    button.style.opacity = String(Number(button.dataset.screenOpacity || 1) * (enabled ? 1 : 0.42));
     button.classList.toggle('slot-tool-disabled', !enabled);
-    if (action === 'slot-delete') button.textContent = deleteArmedSlotIndex === selectedSlotIndex ? 'もう一度押して消去' : 'データ消去';
+    if (action === 'slot-delete') button.textContent = selectedSlotIndex >= 0 && deleteArmedSlotIndex === selectedSlotIndex ? 'もう一度押して消去' : 'データ消去';
     if (action === 'slot-lock') button.textContent = locked ? 'ロック解除' : 'ロック';
   }
 }
@@ -959,6 +960,16 @@ function showGameScreen(id, { push = true } = {}) {
   if (screen.music) playScreenMusic(screen.music);
   if (Array.isArray(screen.uiTree)) {
     overlay.append(NovelScreenDocument.buildScreenDom(screen.uiTree, document, {
+      isSelected: (node, slot) => {
+        const attrs = node.attrs || {}, action = attrs['data-action'];
+        if (attrs['data-slot-index'] !== undefined) return slot === selectedSlotIndex;
+        if (action === 'setting-value') {
+          const current = userUiSettings[attrs['data-target']];
+          return current === (typeof current === 'boolean' ? attrs['data-value'] === 'true' : attrs['data-value']);
+        }
+        if (action === 'slot-page') return Number(attrs['data-target']) === activeSlotPages[screen.role === 'save-slots' ? 'save' : 'load'];
+        return (action === 'auto' && autoPlayActive) || (action === 'skip' && skipActive) || (action === 'hold' && holdActive);
+      },
       scaleX, scaleY, offsetX, offsetY, assetUrl: screenAsset,
       slotIndexOffset: activeSlotPages[screen.role === 'save-slots' ? 'save' : 'load'] * (screen.slotLayout?.count || 12),
       settings: userUiSettings, controlDefaults: gameScreenConfig.controlDefaults,
@@ -968,7 +979,7 @@ function showGameScreen(id, { push = true } = {}) {
       slotField: saveSlotField,
       slotState: saveSlotState,
       roleContent: (host, node) => {
-        if (node.attrs['data-role'] === 'selected-slot-summary') { host.textContent = 'Select a Save Slot.'; return; }
+        if (node.attrs['data-role'] === 'selected-slot-summary') { host.dataset.emptyLabel = node.text || 'Select a Save Slot.'; host.textContent = host.dataset.emptyLabel; host.style.whiteSpace = 'pre-line'; return; }
         if (node.attrs['data-role'] !== 'dialogue-history') return;
         host.style.overflowY = 'auto';
         host.replaceChildren();

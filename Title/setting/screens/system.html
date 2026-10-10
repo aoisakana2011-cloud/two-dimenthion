@@ -1,31 +1,33 @@
 <main class="screen system-screen">
   <div class="screen-dimmer"></div>
   <header class="screen-header">
-    <h1 class="screen-title">SYSTEM</h1>
+    <small class="screen-kicker">少女領域　／　物語のしおり</small>
+    <div class="screen-header-rule" aria-hidden="true"></div>
+    <h1 class="screen-title">環境設定</h1>
     <nav class="screen-tabs">
-      <button class="tab-button" data-action="save"><img class="tab-icon" src="ui/icons/save.png" alt=""><small class="tab-label">SAVE</small></button>
-      <button class="tab-button" data-action="load"><img class="tab-icon" src="ui/icons/load.png" alt=""><small class="tab-label">LOAD</small></button>
-      <button class="tab-button tab-active" data-action="open-screen" data-target="system"><img class="tab-icon" src="ui/icons/system.png" alt=""><small class="tab-label">SYSTEM</small></button>
-      <button class="tab-button" data-action="open-screen" data-target="sound"><img class="tab-icon" src="ui/icons/sound.png" alt=""><small class="tab-label">SOUND</small></button>
-      <button class="tab-button" data-action="open-screen" data-target="guide"><img class="tab-icon" src="ui/icons/favorite.png" alt=""><small class="tab-label">FAVORITE</small></button>
-      <button class="tab-button" data-action="open-screen" data-target="about"><img class="tab-icon" src="ui/icons/tips.png" alt=""><small class="tab-label">TIPS</small></button>
+      <button class="tab-button" data-action="save"><img class="tab-icon" src="ui/icons/save.png" alt=""><small class="tab-label">セーブ</small></button>
+      <button class="tab-button" data-action="load"><img class="tab-icon" src="ui/icons/load.png" alt=""><small class="tab-label">ロード</small></button>
+      <button class="tab-button tab-active" data-action="open-screen" data-target="system"><img class="tab-icon" src="ui/icons/system.png" alt=""><small class="tab-label">環境設定</small></button>
+      <button class="tab-button" data-action="open-screen" data-target="sound"><img class="tab-icon" src="ui/icons/sound.png" alt=""><small class="tab-label">音声設定</small></button>
+      <button class="tab-button" data-action="open-screen" data-target="about"><img class="tab-icon" src="ui/icons/tips.png" alt=""><small class="tab-label">作品情報</small></button>
     </nav>
   </header>
   <section class="system-options">
+    <h2 class="system-left-title">表示と読み進め方</h2>
     <div class="system-left">
-      <div class="setting-row"><strong class="setting-label">Display Mode</strong><small class="setting-help">画面モードを切り替えます。</small><div class="option-pair"><button class="option" data-action="setting-value" data-target="ui.fullscreen" data-value="false">Windowed</button><button class="option" data-action="setting-value" data-target="ui.fullscreen" data-value="true">Fullscreen</button></div></div>
-      <div class="setting-row"><strong class="setting-label">Effects</strong><small class="setting-help">表示速度が遅いときは「なし」に設定すると快適に動作します。</small><div class="option-pair"><button class="option" data-action="setting-value" data-target="ui.effects" data-value="true">あり</button><button class="option" data-action="setting-value" data-target="ui.effects" data-value="false">なし</button></div></div>
-      <div class="setting-row"><strong class="setting-label">Skip Mode</strong><small class="setting-help">既読のみを標準にし、必要なら未読も進めます。</small><div class="option-pair"><button class="option" data-action="setting-value" data-target="ui.skipUnseen" data-value="true">既読のみ</button><button class="option" data-action="setting-value" data-target="ui.skipUnseen" data-value="false">全て</button></div></div>
-      <div class="setting-row"><strong class="setting-label">Stop Auto Play After Choice</strong><small class="setting-help">選択肢を選んだあと AUTO PLAY を停止します。</small><div class="option-pair"><button class="option" data-action="setting-value" data-target="ui.autoAfterChoice" data-value="true">する</button><button class="option" data-action="setting-value" data-target="ui.autoAfterChoice" data-value="false">しない</button></div></div>
-      <div class="setting-row"><strong class="setting-label">Stop Skip After Choice</strong><small class="setting-help">選択肢を選んだあと SKIP を停止します。</small><div class="option-pair"><button class="option" data-action="setting-value" data-target="ui.skipAfterChoice" data-value="true">する</button><button class="option" data-action="setting-value" data-target="ui.skipAfterChoice" data-value="false">しない</button></div></div>
-      <div class="setting-row"><strong class="setting-label">Cursor Auto-hide</strong><small class="setting-help">マウスを動かさない時の消去タイミングを指定します。</small><span class="range-min cursor-never">しない</span><span class="range-max cursor-delay-label">5 / 10 / 20秒</span><input class="system-cursor-delay" type="range" min="0" max="1" step="0.333333" data-setting="ui.cursorHideDelay" aria-label="Cursor hide delay"></div>
-      <div class="setting-row"><strong class="setting-label">Font</strong><small class="setting-help">Player内の文字表示を切り替えます。</small><div class="option-pair font-options"><button class="option" data-action="setting-value" data-target="ui.fontFamily" data-value="gothic">Gothic</button><button class="option" data-action="setting-value" data-target="ui.fontFamily" data-value="mincho">Mincho</button><button class="option" data-action="setting-value" data-target="ui.fontFamily" data-value="default">Default</button></div></div>
-      <div class="setting-row setting-range-row"><strong class="setting-label">Text Speed</strong><small class="setting-help">メッセージの表示速度を調整します。</small><span class="range-min">MIN</span><input class="system-text-speed" type="range" min="0" max="1" step="0.01" data-setting="ui.textSpeed" aria-label="Text Speed"><span class="range-max">MAX</span></div>
-      <div class="setting-row setting-range-row"><strong class="setting-label">Auto Speed</strong><small class="setting-help">自動再生の速度を調整します。</small><span class="range-min">MIN</span><input class="system-auto-speed" type="range" min="0" max="1" step="0.01" data-setting="ui.autoSpeed" data-skin="volume" aria-label="Auto Speed"><span class="range-max">MAX</span></div>
-      <div class="speed-meter"><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span><span class="speed-block"></span></div>
+      <div class="setting-row"><strong class="setting-label">画面モード</strong><small class="setting-help">画面モードを切り替えます。</small><div class="option-pair"><button class="option" data-action="setting-value" data-target="ui.fullscreen" data-value="false">ウィンドウ</button><button class="option" data-action="setting-value" data-target="ui.fullscreen" data-value="true">全画面</button></div></div>
+      <div class="setting-row"><strong class="setting-label">演出効果</strong><small class="setting-help">重いときは「なし」を選んでください。</small><div class="option-pair"><button class="option" data-action="setting-value" data-target="ui.effects" data-value="true">あり</button><button class="option" data-action="setting-value" data-target="ui.effects" data-value="false">なし</button></div></div>
+      <div class="setting-row"><strong class="setting-label">スキップ範囲</strong><small class="setting-help">既読のみを標準にし、必要なら未読も進めます。</small><div class="option-pair"><button class="option" data-action="setting-value" data-target="ui.skipUnseen" data-value="true">既読のみ</button><button class="option" data-action="setting-value" data-target="ui.skipUnseen" data-value="false">全て</button></div></div>
+      <div class="setting-row"><strong class="setting-label">選択後に自動再生を停止</strong><small class="setting-help">選択肢を選んだあと 自動再生 を停止します。</small><div class="option-pair"><button class="option" data-action="setting-value" data-target="ui.autoAfterChoice" data-value="true">する</button><button class="option" data-action="setting-value" data-target="ui.autoAfterChoice" data-value="false">しない</button></div></div>
+      <div class="setting-row"><strong class="setting-label">選択後にスキップを停止</strong><small class="setting-help">選択肢を選んだあと スキップを停止します。</small><div class="option-pair"><button class="option" data-action="setting-value" data-target="ui.skipAfterChoice" data-value="true">する</button><button class="option" data-action="setting-value" data-target="ui.skipAfterChoice" data-value="false">しない</button></div></div>
+      <div class="setting-row"><strong class="setting-label">カーソルの自動非表示</strong><small class="setting-help">マウスを動かさない時の消去タイミングを指定します。</small><span class="range-min cursor-never">しない</span><span class="range-max cursor-delay-label">5 / 10 / 20秒</span><input class="system-cursor-delay" data-skin="volume" type="range" min="0" max="1" step="0.333333" data-setting="ui.cursorHideDelay" aria-label="Cursor hide delay"></div>
+      <div class="setting-row"><strong class="setting-label">文字の種類</strong><small class="setting-help">ゲーム内の文字表示を切り替えます。</small><div class="option-pair font-options"><button class="option" data-action="setting-value" data-target="ui.fontFamily" data-value="gothic">ゴシック</button><button class="option" data-action="setting-value" data-target="ui.fontFamily" data-value="mincho">明朝</button><button class="option" data-action="setting-value" data-target="ui.fontFamily" data-value="default">標準</button></div></div>
+      <div class="setting-row setting-range-row"><strong class="setting-label">文字の表示速度</strong><small class="setting-help">メッセージの表示速度を調整します。</small><span class="range-min">小</span><input class="system-text-speed" data-skin="volume" type="range" min="0" max="1" step="0.01" data-setting="ui.textSpeed" aria-label="Text Speed"><span class="range-max">大</span></div>
+      <div class="setting-row setting-range-row"><strong class="setting-label">自動再生の速度</strong><small class="setting-help">自動再生の速度を調整します。</small><span class="range-min">小</span><input class="system-auto-speed" type="range" min="0" max="1" step="0.01" data-setting="ui.autoSpeed" data-skin="volume" aria-label="Auto Speed"><span class="range-max">大</span></div>
+      
     </div>
     <div class="system-right">
-      <h2 class="setting-section-title">Shortcuts</h2><small class="system-help">各キーの欄を押すと機能を切り替えます。割り当てはPlayerごとに保存されます。</small>
+      <h2 class="setting-section-title">キーボードの割り当て</h2><small class="system-help">各キーの欄を押すと機能を切り替えます。割り当ては作品ごとに保存されます。</small>
       <div class="shortcut-grid">
         <div class="shortcut-row"><b class="shortcut-key">F1</b><button class="shortcut-value" data-action="shortcut-cycle" data-target="F1">System　▼</button></div><div class="shortcut-row"><b class="shortcut-key">F7</b><button class="shortcut-value" data-action="shortcut-cycle" data-target="F7">Toggle Fullscreen　▼</button></div>
         <div class="shortcut-row"><b class="shortcut-key">F2</b><button class="shortcut-value" data-action="shortcut-cycle" data-target="F2">Save　▼</button></div><div class="shortcut-row"><b class="shortcut-key">F8</b><button class="shortcut-value" data-action="shortcut-cycle" data-target="F8">Skip　▼</button></div>
@@ -34,10 +36,10 @@
         <div class="shortcut-row"><b class="shortcut-key">F5</b><button class="shortcut-value" data-action="shortcut-cycle" data-target="F5">Auto Play　▼</button></div><div class="shortcut-row"><b class="shortcut-key">F11</b><button class="shortcut-value" data-action="shortcut-cycle" data-target="F11">Quick Load　▼</button></div>
         <div class="shortcut-row"><b class="shortcut-key">F6</b><button class="shortcut-value" data-action="shortcut-cycle" data-target="F6">Clear Text　▼</button></div><div class="shortcut-row"><b class="shortcut-key">F12</b><button class="shortcut-value" data-action="shortcut-cycle" data-target="F12">Disabled　▼</button></div>
       </div>
-      <h2 class="click-section-title">Mouse Controls</h2><small class="click-help">右クリックへの機能割り当ては、この画面では利用できません。</small>
+      <h2 class="click-section-title">基本操作</h2><small class="click-help">クリック・Enter：会話を進める／選択を確定<br>Esc：メニューを開く<br>上の割り当て欄を押すと、Fキーの機能を切り替えられます。</small>
     </div>
   </section>
-  <small class="screen-note">表示速度・フォント・再生設定・Fキーの割り当てはPlayerごとに保存されます。</small>
+  <small class="screen-note">表示速度・フォント・再生設定・Fキーの割り当ては作品ごとに保存されます。</small>
   <div class="settings-footer">
     <button class="footer-button settings-reset" data-action="reset-settings">初期設定に戻す</button>
     <button class="footer-button settings-size" data-action="reset-window-size">画面サイズを戻す</button>

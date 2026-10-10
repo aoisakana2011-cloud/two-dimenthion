@@ -9,38 +9,38 @@
     "volume": {
       "type": "range",
       "orientation": "horizontal",
-      "track": "ui/controls/audio/volume/track.png",
-      "fill": "ui/controls/audio/volume/fill.png",
-      "thumb": "ui/controls/audio/volume/thumb.png",
+      "track": "ui/controls/sakura/track.png",
+      "fill": "ui/controls/sakura/fill.png",
+      "thumb": "ui/controls/sakura/thumb.png",
       "trackHeight": 8,
-      "thumbWidth": 24,
-      "thumbHeight": 24,
-      "inset": 12,
-      "thumbHover": "ui/controls/audio/volume/thumb-hover.png"
+      "thumbWidth": 28,
+      "thumbHeight": 28,
+      "inset": 14,
+      "thumbHover": "ui/controls/sakura/thumb-hover.png"
     },
     "volumeVertical": {
       "type": "range",
       "orientation": "vertical",
-      "track": "ui/controls/audio/volume/track.png",
-      "fill": "ui/controls/audio/volume/fill.png",
-      "thumb": "ui/controls/audio/volume/thumb.png",
+      "track": "ui/controls/sakura/track.png",
+      "fill": "ui/controls/sakura/fill.png",
+      "thumb": "ui/controls/sakura/thumb.png",
       "trackHeight": 8,
-      "thumbWidth": 24,
-      "thumbHeight": 24,
-      "inset": 12,
-      "thumbHover": "ui/controls/audio/volume/thumb-hover.png"
+      "thumbWidth": 28,
+      "thumbHeight": 28,
+      "inset": 14,
+      "thumbHover": "ui/controls/sakura/thumb-hover.png"
     },
     "mute": {
       "type": "checkbox",
-      "off": "ui/controls/audio/volume/mute-off.png",
-      "on": "ui/controls/audio/volume/mute-on.png",
-      "offHover": "ui/controls/audio/volume/mute-off-hover.png",
-      "onHover": "ui/controls/audio/volume/mute-on-hover.png"
+      "off": "ui/controls/sakura/mute-off.png",
+      "on": "ui/controls/sakura/mute-on.png",
+      "offHover": "ui/controls/sakura/mute-off-hover.png",
+      "onHover": "ui/controls/sakura/mute-on-hover.png"
     }
   },
   "screens": {
     "title": {
-      "background": "ui/backgrounds/spring-ensemble-key-visual.jpg",
+      "background": "ui/backgrounds/otome-domain-title-v1.png",
       "template": "screens/title.html"
     },
     "pause": {
@@ -48,40 +48,54 @@
       "template": "screens/pause.html"
     },
     "log": {
-      "background": "ui/backgrounds/spring-ensemble-key-visual.jpg",
+      "background": "ui/backgrounds/otome-domain-title-v1.png",
       "template": "screens/log.html"
     },
     "about": {
-      "background": "ui/backgrounds/spring-ensemble-key-visual.jpg",
+      "background": "ui/backgrounds/otome-domain-title-v1.png",
       "template": "screens/about.html"
     },
-    "guide": {
-      "background": "",
-      "template": "screens/guide.html"
-    },
     "system": {
-      "background": "ui/backgrounds/spring-ensemble-key-visual.jpg",
+      "background": "ui/backgrounds/otome-domain-title-v1.png",
       "template": "screens/system.html"
     },
     "sound": {
-      "background": "ui/backgrounds/spring-ensemble-key-visual.jpg",
+      "background": "ui/backgrounds/otome-domain-title-v1.png",
       "template": "screens/sound.html"
     },
     "extra": {
-      "background": "ui/backgrounds/spring-ensemble-key-visual.jpg",
+      "background": "ui/backgrounds/otome-domain-title-v1.png",
       "template": "screens/extra.html"
     },
     "save": {
-      "background": "ui/backgrounds/spring-ensemble-key-visual.jpg",
+      "background": "ui/backgrounds/otome-domain-title-v1.png",
       "template": "screens/save.html",
       "role": "save-slots",
       "slotPages": 10
     },
     "load": {
-      "background": "ui/backgrounds/spring-ensemble-key-visual.jpg",
+      "background": "ui/backgrounds/otome-domain-title-v1.png",
       "template": "screens/load.html",
       "role": "load-slots",
       "slotPages": 10
+    },
+    "gallery": {
+      "background": "ui/backgrounds/otome-domain-title-v1.png",
+      "template": "screens/gallery.html"
     }
+  },
+  "shortcutActionLabels": {
+    "none": "割り当てなし",
+    "system": "環境設定",
+    "save": "セーブ",
+    "load": "ロード",
+    "replay-voice": "直前の音声を再生",
+    "auto": "自動再生",
+    "clear-text": "文章を隠す",
+    "fullscreen": "全画面切替",
+    "skip": "スキップ",
+    "quick-save": "簡易保存",
+    "history": "会話履歴",
+    "quick-load": "簡易読込"
   }
 }

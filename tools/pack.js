@@ -368,6 +368,21 @@ async function pack(input, output, roots = {}) {
   stagedFiles.sort();
   const committed = [];
   const backupRoot = path.join(stagingRoot, '.rollback');
+  const renameOutputFile = async (from, to, outputFile) => {
+    const retryable = new Set(['EBUSY', 'EPERM', 'EACCES']);
+    const retryDelays = [50, 100, 200, 400, 800, 1000];
+    for (let attempt = 0; ; attempt++) {
+      try { return await fs.rename(from, to); }
+      catch (error) {
+        if (!retryable.has(error.code)) throw error;
+        if (attempt >= retryDelays.length) {
+          error.message = `パッケージ出力ファイルが使用中か、ロックされています: '${outputFile}'。ゲーム／プレイヤーや、そのファイルを開いているプレビューを閉じてから再試行してください。元のエラー: ${error.message}`;
+          throw error;
+        }
+        await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+      }
+    }
+  };
   try {
     for (const relative of stagedFiles) {
       const actual = path.resolve(outputRoot, relative);
@@ -379,11 +394,11 @@ async function pack(input, output, roots = {}) {
         await fs.lstat(actual);
         const backup = path.join(backupRoot, relative);
         await fs.mkdir(path.dirname(backup), { recursive: true });
-        await fs.rename(actual, backup);
+        await renameOutputFile(actual, backup, actual);
         record.backup = backup;
       } catch (error) { if (error.code !== 'ENOENT') throw error; }
       committed.push(record);
-      await fs.rename(staged, actual);
+      await renameOutputFile(staged, actual, actual);
       record.installed = true;
     }
   } catch (error) {
@@ -391,7 +406,7 @@ async function pack(input, output, roots = {}) {
     for (const record of committed.reverse()) {
       try {
         if (record.installed) await fs.rm(record.actual, { force: true });
-        if (record.backup) await fs.rename(record.backup, record.actual);
+        if (record.backup) await renameOutputFile(record.backup, record.actual, record.actual);
       } catch (rollbackError) { rollbackErrors.push(rollbackError.message); }
     }
     if (rollbackErrors.length) {
