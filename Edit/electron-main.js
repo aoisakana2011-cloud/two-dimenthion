@@ -1,10 +1,11 @@
-const { app, BrowserWindow, dialog, Menu, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, Menu, ipcMain, nativeTheme } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { prepareStartupWorkspace, removeStartupWorkspace } = require('./packaged-project');
 const { findStartupProject } = require('./recent-projects');
 
 Menu.setApplicationMenu(null);
+nativeTheme.themeSource = 'dark';
 
 const projectRoot = path.resolve(__dirname, '..');
 const serverPath = path.join(__dirname, 'server.js');
@@ -67,9 +68,10 @@ function createWindow(url) {
     minWidth: 960,
     minHeight: 640,
     icon: path.join(__dirname, 'assets', 'desktop-icon.ico'),
-    titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#181818', symbolColor: '#cccccc', height: 34 },
-    backgroundColor: '#1f1f1f',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 12, y: 10 } } : {}),
+    titleBarOverlay: { color: '#101010', symbolColor: '#cccccc', height: 34 },
+    backgroundColor: '#141414',
     title: '.tds Edit',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -102,6 +104,7 @@ function createWindow(url) {
   });
   const editorUrl = new URL(url);
   editorUrl.searchParams.set('desktop', '1');
+  if (process.platform === 'darwin') editorUrl.searchParams.set('platform', 'darwin');
   mainWindow.loadURL(editorUrl.toString());
 }
 

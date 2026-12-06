@@ -58,13 +58,15 @@ Project/
 
 | 対象 | DSLでの指定例 | 実ファイルの基準 |
 |---|---|---|
-| Declaration module | `include "common.tds" as common` | `scenario_dir` |
-| Standard module | `include "std/math.tds" as math` | エディター同梱の予約済み `std/` |
+| Declaration module | `include common.tds` | `scenario_dir` |
+| Standard module | `include std*` または `include std/math.tds` | エディター同梱の標準ライブラリ |
 | 外部goto | `goto "chapter/first.tds"` | `scenario_dir` |
 | 素材 | `"asset/bg/classroom.png"` | 作品ルートの `asset_dir`。`asset/` を付ける表記を推奨 |
 | 開始ファイル | `start_file = main.tds` | 作品ルートの `scenario_dir` |
 
-作品内シナリオの `include` と外部 `goto` は、現在のファイルの場所ではなく `scenario_dir` を基準に解決します。`std/` で始まるincludeはエディター同梱の標準ライブラリから解決され、作品内の同名パスより優先されます。`goto next_scene` のように拡張子もパス区切りもない名前だけを指定した場合は、同じファイル内のscene名です。外部ファイルの名前には空白、空のパス要素、`.`、`..`、Windows予約名を使わないでください。
+標準ライブラリは `include std*` または `include std *` でまとめて読み込めます。一括指定の行で右クリックして「include先を開く」を選ぶと、開くモジュールを一覧から選択できます。個別に使う場合は `include std/math.tds` のように指定します。引用符と `as` は省略でき、`as` を省略するとファイル名を使って `math.sin(...)` のように呼び出します。名前を変える場合は `include std/math.tds as numeric` と書きます。`std/` は同梱ライブラリ専用のパスで、作品内に同じパスのファイルがあっても同梱ライブラリが読み込まれます。
+
+作品内のファイルを読む `include` と外部ファイルへの `goto` は、設定の `scenario_dir` を基準に指定します。`goto next_scene` のように名前だけを書く場合は、同じファイル内のsceneへ移動します。外部ファイルのパスには空白、空のパス要素、`.`、`..`、Windows予約名を使わないでください。
 
 素材は `asset/` から始まる作品ルート相対パスで指定し、実体は `asset_dir` 配下に配置します。`assets/`、絶対パス、空のディレクトリ要素、`.`、`..`、末尾が空白・ドットの名前、Windows予約名、種別に合わない拡張子は診断対象です。
 
@@ -102,9 +104,35 @@ scene main {
 }
 ~~~
 
-include は `include "functions.tds" as funcs` の形式で、必ず別名を指定します。関数は `funcs.add(1)` のように別名経由で呼び出します。引用符は省略できます。拡張子省略時は .tds が補われ、循環includeは禁止です。include先は declaration module であり、scene宣言や実行命令は置けません。シナリオファイルへの移動には `goto "chapter/next.tds"` を使います。
+include は `include functions.tds` のように指定します。引用符と `as` は省略でき、`as` を省略するとファイル名で `functions.add(1)` のように呼び出します。`include functions.tds as funcs` とすれば `funcs.add(1)` で呼び出せます。拡張子省略時は .tds が補われ、循環includeは禁止です。include先は declaration module であり、scene宣言や実行命令は置けません。シナリオファイルへの移動には `goto "chapter/next.tds"` を使います。
 
 `std/` は同梱標準ライブラリの予約パスです。`include "std/math.tds" as math`、`include "std/motion/walk.tds" as walk`、`include "std/text.tds" as strings`、`include "std/collections.tds" as collections` のように読み込み、別名経由で関数を呼び出します。関数一覧と引数の意味は [標準ライブラリガイド](../std/README.md) を参照してください。
+
+## セリフとナレーション内の注記
+
+通常のTDSの `say` 本文に、[青空文庫の注記書式](https://www.aozora.gr.jp/annotation/)を直接書けます。専用の原稿ファイルや編集モードは不要です。
+
+~~~tds
+say narrator "青空《あおぞら》を見上げた。"
+say hero "｜春の空《はるのそら》が好き。"
+say hero "大切［＃「大切」に傍点］な話だよ。"
+say narrator "［＃太字］強い言葉［＃太字終わり］が響いた。"
+say hero "波線［＃「波線」に波線］と大きい［＃「大きい」は２段階大きな文字］。"
+~~~
+
+ルビの親文字に複数の文字種が混ざる場合は `｜親文字《よみ》` と書きます。傍点・傍線・太字・斜体・文字サイズは、対象語句の後に注記する形式と、開始／終了で囲む形式に対応します。注記は `say` の1回ごとに完結させてください。変数展開後の本文に適用され、Browser／Nativeの文字送りと履歴にも反映されます。ルビの読みや注記記号自体は文字送りの字数に含めません。
+
+セリフとナレーションは設定の文字速度に合わせて順番に表示されます。文字速度は `0` が低速（1文字60ms）、`1` が高速（1文字12ms）です。表示中のクリック・Enter・Spaceは全文表示になり、次の操作で次のセリフへ進みます。スキップ中は即時表示し、オート再生の待ち時間は全文表示後に始まります。
+
+### ゲーム画面のフォント
+
+「画面・会話UI」の「画面」で作品の標準フォントを選びます。「本文」「話者名」「選択肢」のフォント欄では個別の書体を指定でき、「標準」を選ぶと作品の設定を継承します。しっぽり明朝、ZEN角ゴシック New、ZEN丸ゴシック、クレー One、BIZ UDゴシック、解星デコールの6書体を同梱しています。新規作品の標準はしっぽり明朝です。
+
+保存先は Player UI Theme の `font`、`dialog.message.font`、`dialog.nameplate.text.font`、`choices.text.font` です。編集プレビュー・Browser・Nativeで同じフォントファイルを使用します。パッケージには使用する書体とライセンスだけを同梱するため、実行先でのフォントインストールや外部通信は不要です。Player側で明朝・ゴシックへの変更を選んだ場合は、その設定を優先します。
+
+対応する文字装飾は、傍点9種と左側指定、傍線5種と左側指定、太字、斜体、上付き／下付き小文字、行右／行左小書き、文字サイズ、罫囲み、横組み／縦中横です。横書きの会話欄では、左側指定は本文の下側に表示します。文字サイズは1・2・3段階以上の表示倍率を使います。
+
+書籍の改ページ・字下げ・見出し・挿絵・外字変換などは、この会話欄の文字装飾の対象外です。未対応の注記や成立しない注記は、本文から削除せず、そのまま表示します。通常の `〔括弧〕` も保持します。HTMLを本文に書いてもタグとしては実行されません。
 
 ## 素材
 
@@ -237,6 +265,8 @@ return score
 ~~~
 
 外部 `goto` のパスは必ず引用符で囲みます。パスは `/` に正規化され、シナリオフォルダー内に限定されます。Windows区切りを使う場合は文字列内で `\\` とエスケープしますが、`/` を推奨します。
+
+Buildでは、到達可能なsceneの末尾へ進む経路をエラーにします。`if`・`choice`の各分岐で`goto`を指定していれば、最後の行に別の`goto`は不要です。`screen title`は画面を閉じると後続へ戻るため、その後にも遷移が必要です。ゲームオーバーやエンディングでは、タイトルを表示するsceneへ`goto`で戻せます。
 
 ## 演出コマンド
 

@@ -81,4 +81,4 @@ Editor UI ──HTTP──> Edit/server.js ──> project APIs / parser / check
 
 ## Startup flow
 
-`start()`のlifecycle、Browser/Nativeの動作、packageの制約、Scene Flowでのscreen node表現は[startup-flow.md](startup-flow.md)に記載しています。
+`screen title`のlifecycle、Browser/Nativeの動作、packageの制約、Scene Flowでのscreen node表現は[startup-flow.md](startup-flow.md)に記載しています。

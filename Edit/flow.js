@@ -50,7 +50,7 @@ const svg = (name, attrs = {}) => {
 function editorLink(file) {
   const element = document.createElement('a');
   element.className = 'detail-link';
-  element.href = '/?scene=' + encodeURIComponent(file);
+  element.href = '/index.html?scene=' + encodeURIComponent(file);
   element.addEventListener('click', (event) => { if (sendToEditor({ type: 'scene-flow:open-scene', scene: file })) event.preventDefault(); });
   element.textContent = file;
   return element;
@@ -95,7 +95,7 @@ function diagnosticGroup(node) {
     if (diagnostic.line) row.title = `${diagnostic.file || node.id}:${diagnostic.line}:${diagnostic.column || 1}`;
     row.addEventListener('click', () => {
       if (sendToEditor({ type: 'scene-flow:open-scene', scene: diagnostic.file || node.id, line: diagnostic.line, column: diagnostic.column })) return;
-      window.location.href = '/?scene=' + encodeURIComponent(diagnostic.file || node.id);
+      window.location.href = '/index.html?scene=' + encodeURIComponent(diagnostic.file || node.id);
     });
     box.append(row);
   });
@@ -189,7 +189,7 @@ function selectNode(file) {
     openButton.textContent = 'Open in Editor';
     openButton.setAttribute('aria-label', `Open ${file} in Editor`);
     openButton.addEventListener('click', () => {
-      if (!sendToEditor({ type: 'scene-flow:open-scene', scene: file })) location.href = '/?scene=' + encodeURIComponent(file);
+      if (!sendToEditor({ type: 'scene-flow:open-scene', scene: file })) location.href = '/index.html?scene=' + encodeURIComponent(file);
     });
     details.append(openButton);
   }
@@ -197,7 +197,7 @@ function selectNode(file) {
   detailGroup('Destinations', data.edges.filter((edge) => edge.from === file).map((edge) => edge.to));
   if (node?.type === 'screen') {
     const meta = document.createElement('div'); meta.className = 'detail-meta';
-    meta.textContent = `Frontend Screen「${node.screen}」は開始シナリオの後に開きます。開始操作後、start()の呼び出し位置から実行を再開します。`;
+    meta.textContent = `Frontend Screen「${node.screen}」は開始シナリオの後に開きます。開始操作後、screen titleの呼び出し位置から実行を再開します。`;
     details.append(meta);
     return;
   }
@@ -231,7 +231,7 @@ function selectNode(file) {
     node.variables.forEach((variable) => { const type = variableTypeLabel(variable.type); if (!groups.has(type)) groups.set(type, []); groups.get(type).push(variable.name); });
     groups.forEach((names, type) => {
       const heading = document.createElement('div'); heading.className = 'variable-type'; heading.textContent = `${type}:`; box.append(heading);
-      names.forEach((name) => { const row = document.createElement('div'); row.className = 'variable'; row.textContent = name; row.title = 'Ctrl+Click to open definition'; row.addEventListener('click', (event) => { if (!event.ctrlKey && !event.metaKey) return; event.preventDefault(); if (!sendToEditor({ type: 'scene-flow:open-scene', scene: file, symbol: name })) window.location.href = '/?scene=' + encodeURIComponent(file) + '&symbol=' + encodeURIComponent(name); }); box.append(row); });
+      names.forEach((name) => { const row = document.createElement('div'); row.className = 'variable'; row.textContent = name; row.title = 'Ctrl+Click to open definition'; row.addEventListener('click', (event) => { if (!event.ctrlKey && !event.metaKey) return; event.preventDefault(); if (!sendToEditor({ type: 'scene-flow:open-scene', scene: file, symbol: name })) window.location.href = '/index.html?scene=' + encodeURIComponent(file) + '&symbol=' + encodeURIComponent(name); }); box.append(row); });
     });
     details.append(box);
   }
@@ -468,11 +468,11 @@ function render(flow) {
     item.append(name);
     if (node.diagnostics?.length) { const title = svg('title'); title.textContent = node.diagnostics.map((diagnostic) => diagnostic.message).join('\n'); item.append(title); }
     item.addEventListener('click', () => selectNode(node.id));
-    item.addEventListener('dblclick', () => { if (node.type === 'screen') return; if (!sendToEditor({ type: 'scene-flow:open-scene', scene: node.id })) location.href = '/?scene=' + encodeURIComponent(node.id); });
+    item.addEventListener('dblclick', () => { if (node.type === 'screen') return; if (!sendToEditor({ type: 'scene-flow:open-scene', scene: node.id })) location.href = '/index.html?scene=' + encodeURIComponent(node.id); });
     item.addEventListener('keydown', (event) => {
       if (event.key === 'F2' && node.type !== 'screen') {
         event.preventDefault();
-        if (!sendToEditor({ type: 'scene-flow:open-scene', scene: node.id })) location.href = '/?scene=' + encodeURIComponent(node.id);
+        if (!sendToEditor({ type: 'scene-flow:open-scene', scene: node.id })) location.href = '/index.html?scene=' + encodeURIComponent(node.id);
         return;
       }
       if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -513,6 +513,7 @@ function render(flow) {
   graph.replaceChildren(root);
   if (initialFlowFit) fitFlowGraph();
   status.textContent = '準備完了';
+  status.hidden = true;
   const count = (value, unit) => `${value} ${unit}${value === 1 ? '' : 's'}`;
   flowCount.textContent = [count(folderPositions.size, 'folder'), count(view.nodes.filter(node => node.type !== 'screen').length, 'scene'), count(view.nodes.filter(node => node.type === 'screen').length, 'screen'), count(view.edges.length, 'transition')].join(' / ');
   if (view.nodes.length) selectNode(selected && nodePositions.has(selected) ? selected : view.nodes[0].id);
@@ -533,6 +534,7 @@ async function refreshFlowGraph() {
   }
 }
 function showFlowLoadError(error) {
+  status.hidden = false;
   status.textContent = 'Error'; status.title = error.message; details.textContent = error.message; flowCount.textContent = '';
 }
 window.addEventListener('message', (event) => {
@@ -615,12 +617,8 @@ graph.addEventListener('wheel', (event) => {
 let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (!data) return; render(data); fitFlowGraph(); }, 100); });
 
-document.querySelectorAll('[data-flow-view]').forEach((link) => link.addEventListener('click', (event) => { if (sendToEditor({ type: 'scene-flow:view', view: link.dataset.flowView })) event.preventDefault(); }));
-document.querySelectorAll('[data-flow-action]').forEach((button) => button.addEventListener('click', () => {
-  const action = button.dataset.flowAction;
-  if (action === 'editor') { if (!sendToEditor({ type: 'scene-flow:view', view: 'explorer' })) window.location.href = '/'; }
-  if (action === 'toggle-details') document.querySelector('.details')?.classList.toggle('is-hidden');
-  if (action === 'help' && !sendToEditor({ type: 'scene-flow:help' })) window.location.href = '/?help=language';
+flowActions.addEventListener('click', (event) => {
+  const action = event.target.closest('[data-flow-action]')?.dataset.flowAction;
   if (action === 'fit') fitFlowGraph();
   if (action === 'auto-layout' && data) {
     savedFolderOffsets = {};
@@ -629,7 +627,7 @@ document.querySelectorAll('[data-flow-action]').forEach((button) => button.addEv
     render(data);
     fitFlowGraph();
   }
-}));
+});
 
 const filterPanel = document.createElement('div');
 filterPanel.className = 'flow-filters';

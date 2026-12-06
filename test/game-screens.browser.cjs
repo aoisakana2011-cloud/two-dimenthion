@@ -57,8 +57,8 @@ const root = path.resolve(__dirname, '..');
 (async () => {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'novel-game-screens-'));
   const project = seedEmptyProject(path.join(tempRoot, 'project'));
-  await fs.writeFile(path.join(project.scenesRoot, 'main.tds'), 'start()\nasset bg test_background = "asset/ui/backgrounds/spring-ensemble-key-visual.jpg"\nscene main {\n  bg test_background\n  say narrator "新しい作品を始めます。"\n  say narrator "skip-stop-line"\n  say narrator "auto-start-line"\n  say narrator "auto-intermediate-line"\n  say narrator "auto-finish-line"\n}\n', 'utf8');
-  await fs.writeFile(path.join(project.scenesRoot, 'title.tds'), 'scene title_front {\n  start()\n  say narrator "TDS title reached"\n}\n', 'utf8');
+  await fs.writeFile(path.join(project.scenesRoot, 'main.tds'), 'screen title\nasset bg test_background = "asset/ui/backgrounds/spring-ensemble-key-visual.jpg"\nscene main {\n  bg test_background\n  say narrator "新しい作品を始めます。"\n  say narrator "skip-stop-line"\n  say narrator "auto-start-line"\n  say narrator "auto-intermediate-line"\n  say narrator "auto-finish-line"\n}\n', 'utf8');
+  await fs.writeFile(path.join(project.scenesRoot, 'title.tds'), 'scene title_front {\n  screen title\n  say narrator "TDS title reached"\n}\n', 'utf8');
   const prototypeScreens = JSON.parse(await fs.readFile(path.join(root, 'Title', 'setting', 'game-screens.json'), 'utf8'));
   await fs.writeFile(path.join(project.settingsRoot, 'game-screens.json'), JSON.stringify(prototypeScreens, null, 2));
   for (const skin of Object.values(prototypeScreens.controlSkins || {})) {
@@ -922,7 +922,7 @@ const root = path.resolve(__dirname, '..');
     await page.goto(`${base}/player.html`);
     await page.locator('#screen-overlay [data-action="start"]').first().click();
     await page.locator('#text').filter({ hasText: '新しい作品を始めます。' }).waitFor();
-    assert.equal(await page.locator('#screen-overlay').isHidden(), true, 'legacy titleScene metadata does not replace the configured entry; explicit start() opens and resumes from the configured screen');
+    assert.equal(await page.locator('#screen-overlay').isHidden(), true, 'legacy titleScene metadata does not replace the configured entry; explicit screen title opens and resumes from the configured screen');
     const failedScreenStart = await page.evaluate(async () => {
       const originalShowGameScreen = showGameScreen;
       showGameScreen = () => { throw new Error('injected screen render failure'); };
@@ -933,7 +933,7 @@ const root = path.resolve(__dirname, '..');
       return { message, resolverCleared: startWaitResolve === null };
     });
     assert.equal(failedScreenStart.message, 'injected screen render failure');
-    assert.equal(failedScreenStart.resolverCleared, true, 'a synchronous screen render failure clears the pending start() continuation');
+    assert.equal(failedScreenStart.resolverCleared, true, 'a synchronous screen render failure clears the pending screen title continuation');
     await page.goto(`${base}/player.html?source=title.tds`);
     await page.waitForFunction(() => !document.querySelector('#screen-overlay')?.hidden, null, { timeout: 20_000 }).catch(async error => {
       throw Error(`${error.message}\nexplicit TDS start screen state: ${JSON.stringify(await page.evaluate(() => ({ text: document.querySelector('#text')?.textContent, speaker: document.querySelector('#speaker-text')?.textContent, hidden: document.querySelector('#screen-overlay')?.hidden, screen: document.querySelector('#screen-overlay')?.dataset.screen, overlay: document.querySelector('#screen-overlay')?.innerText?.slice(0, 400), errors: window.__pageErrors || [] })))}`);
@@ -947,7 +947,7 @@ const root = path.resolve(__dirname, '..');
     await page.locator('#text').filter({ hasText: 'TDS title reached' }).waitFor().catch(async error => {
       throw Error(`${error.message}\nTDS title debug: ${JSON.stringify(await page.evaluate(() => ({ text: document.querySelector('#text')?.textContent, scene: document.querySelector('#scene')?.textContent, overlay: document.querySelector('#screen-overlay')?.textContent?.slice(0, 200), pageErrors: window.__pageErrors || [] })))}`);
     });
-    assert.equal(await page.locator('#screen-overlay').isHidden(), true, 'an explicit start() opens the JSON screen and resumes TDS after its start action');
+    assert.equal(await page.locator('#screen-overlay').isHidden(), true, 'an explicit screen title opens the JSON screen and resumes TDS after its start action');
     assert.equal(errors.length, 0, errors.join('\n'));
     const legacyResponse = await page.request.put(`${base}/api/game-screens`, { data: { screens: defaultGameScreens() } });
     assert.equal(legacyResponse.status(), 200, 'legacy JSON-only screens remain accepted');

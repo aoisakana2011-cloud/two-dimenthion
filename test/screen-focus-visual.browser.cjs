@@ -72,7 +72,7 @@ async function stopServer(child) {
   let server, browser;
   try {
     const project = seedEmptyProject(path.join(tempRoot, 'project'));
-    await fs.writeFile(path.join(project.scenesRoot, 'main.tds'), 'scene main {\n  start()\n}\n', 'utf8');
+    await fs.writeFile(path.join(project.scenesRoot, 'main.tds'), 'scene main {\n  screen title\n}\n', 'utf8');
     await fs.mkdir(path.join(project.settingsRoot, 'screens'), { recursive: true });
     await fs.writeFile(path.join(project.settingsRoot, 'game-screens.json'), JSON.stringify({
       version: 1, initial: 'title', stylesheet: 'screens/focus.css',

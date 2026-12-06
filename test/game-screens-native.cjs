@@ -84,7 +84,7 @@ function brightPixelBounds(image, region) {
     await fs.mkdir(path.join(project.assetsRoot, 'voice'), { recursive: true });
     await fs.writeFile(path.join(project.assetsRoot, 'voice', 'mixer-probe.wav'), probeVoice);
     const mainPath = path.join(project.scenesRoot, 'main.tds');
-    await fs.writeFile(mainPath, 'asset voice mixer_probe = "asset/voice/mixer-probe.wav"\ncharacter ayaka { name = "綾瀬あやか" }\nscene main {\n  start()\n  say narrator "Native screen smoke complete"\n}\n', 'utf8');
+    await fs.writeFile(mainPath, 'asset voice mixer_probe = "asset/voice/mixer-probe.wav"\ncharacter ayaka { name = "綾瀬あやか" }\nscene main {\n  screen title\n  say narrator "Native screen smoke complete"\n}\n', 'utf8');
     const uiTheme = JSON.parse(await fs.readFile(path.resolve(__dirname, '../Title/setting/player-ui.json'), 'utf8'));
     uiTheme.screen.width = 1440;
     uiTheme.screen.height = 810;

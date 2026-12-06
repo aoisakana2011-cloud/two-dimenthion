@@ -34,6 +34,8 @@ PowerShellでは `npm.ps1` 実行ポリシーの影響を避けるため `npm.cm
 
 `npm test`のglobは `test/*.test.js` です。拡張子`.browser.cjs`のBrowserテストや`.cjs` Native integrationを一括で含むとは限りません。各Browser/native harnessの個別入口と必要な実行環境を見て実行します。
 
+スタート画面は `node test/start-screen.browser.cjs` で検証します。作品がない状態、最近の作品、新規作成、空でない保存先の拒否、フォルダーを開く、キャンセル、編集内容を保存して戻る操作、Desktop bridge、狭い幅でのレイアウトを確認し、`build/audit/start-screen/` に確認用画像を保存します。Electronの実起動と最近の作品から編集画面への遷移は `node test/desktop-recent-startup-smoke.cjs` で確認します。
+
 ## 3. 変更種別ごとの検証範囲
 
 ### 構文・静的解析・命令
@@ -71,7 +73,9 @@ PowerShellでは `npm.ps1` 実行ポリシーの影響を避けるため `npm.cm
 
 `tools/package-electron.js`は先にNative executableがあることを要求します。Electron Packagerをwin32/x64に固定し、Windows icon/metadataを設定します。既定outputはrepository `release/`で、`NOVEL_EDITOR_PACKAGE_OUT`で変更できます。asarはfalse。依存をpruneし、Native executable、DLL群、image checker、`engine_data`をElectron package内の`resources/app/native/build/Release/`に含めます。`Edit/server.js`は`resources/app`をrepository rootとして扱い、同じ相対パスからNative executableとimage checkerを起動します。
 
-packagerは`.git`, `node_modules`, `release`, `build`, `test`, `src`, `llama.cpp`, `Title`などを除外し、projectデータをDesktop Editor binaryへ同梱しません。起動後の作品選択・project data保存はEditor runtimeの仕事です。
+packagerは`.git`, `.vscode`, `release`, `build`, `test`, `src`, `llama.cpp`, `Title`, `tmp-shot`などを除外し、projectデータや開発用画像をDesktop Editor binaryへ同梱しません。`node_modules`はproduction dependencyを残し、`prune`で開発用dependencyを除外します。Nativeのテスト用実行ファイルも除外します。起動後の作品選択・project data保存はEditor runtimeの仕事です。
+
+Native Playerに必要なMSVC x64 CRT DLLも実行ファイルの隣へ配置します。既存Native buildのDLL、Visual Studioの再配布用CRTフォルダーの順で探し、`NOVEL_EDITOR_MSVC_RUNTIME_DIR`で明示指定することもできます。必要なDLLが見つからない場合は配布作成を失敗として報告します。Nativeライブラリの同梱noticeは配布物の`ThirdPartyLicenses/Native/`に保存します。
 
 ## 5. 配布後の確認項目
 
@@ -86,15 +90,25 @@ Windows packageを成立と判断するには、ビルド成功以外に実際�
 
 これらは配布物を実際に起動して確かめる必要があります。`npm run desktop:package:win`が終了コード0でも、別環境での初回導入、権限、GPU/codec全組合せは証明されません。
 
-## 6. 現在の網羅外・運用上の注意
+## 6. Mac用ビルドキット
+
+`python tools/make-mac-build-kit.py`で、Windowsのビルド済みファイルや作品データを含まないソースフォルダーとZIPを作ります。フォルダーごとMacへ移し、`python3 build_app.py`を実行します。`--check`は同梱ソースのSHA-256だけを確認し、インストールやビルドを行いません。
+
+ビルダーはCPUを判定し、Homebrewのビルド依存を準備し、固定commitのvcpkgからMac用Native Playerをビルドします。AppleのCommand Line Toolsがない場合は導入画面を開き、導入後の再実行を案内します。Native実行ファイル名、Macの日本語フォント、ウィンドウ操作ボタンの余白にMac用の処理があります。
+
+Electronの`.app`にNative dylibを再帰的にコピーし、参照を`@loader_path`へ変更してビルド元への依存を除きます。ローカルad-hoc署名を施し、署名検証、配布サーバー/Build/Nativeのdummy SDL smoke、実際のMacエディタウィンドウの起動・renderer確認を実行します。完成品はキットの`output/`内へ日時別に保存し、Mac標準の`ditto`でZIPも作成します。Developer ID署名や公証は含みません。
+
+Windows上でのソース・ビルダーテストはMac上のビルド成功や画面確認を証明しません。実機Macの結果は`build-macos.log`と出力フォルダーの`BUILD-RESULT.json`で確認します。
+
+## 7. 現在の網羅外・運用上の注意
 
 - package script `test`は全Browser/Native E2Eを暗黙に実行しません。
-- Native CMake buildは現在Windows x64 Releaseを明示している。
+- Native CMake buildはWindows x64 Releaseと、Macのarm64/x64を切り替える。
 - `native/build-legacy-n-drive`等の既存build directoryと現行 `native/build`を混ぜず、実行したbinaryを記録する。
 - packやplayer smokeは作品`.novel/build/`、save、thumbnail等のfixture outputを更新し得る。既存project dataがdirtyな状態では事前・事後に対象パスを確認する。
 - test successは該当レイヤーの挙動根拠であり、全system/browser/OS一律の互換性主張ではない。
 
-## 7. 関連資料
+## 8. 関連資料
 
 - [構文仕様](syntax-reference.md)
 - [コンパイラ・pack仕様](compiler-pipeline.md)

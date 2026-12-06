@@ -12,8 +12,31 @@ const $ = id => document.getElementById(id);
   if (!$('video-layer')) { const layer = document.createElement('div'); layer.id = 'video-layer'; world.insertBefore(layer, characters || null); }
 })();
 let playerTheme = null;
-const uiPreviewMode = new URLSearchParams(location.search).get('ui-preview') === '1';
+const screenPreviewMode = new URLSearchParams(location.search).get('screen-preview') === '1';
+const uiPreviewMode = screenPreviewMode || new URLSearchParams(location.search).get('ui-preview') === '1';
 let playerStageFitHandler = null;
+let uiPreviewFrame = null, uiPreviewUpdate = 0, uiPreviewWork = Promise.resolve();
+async function renderUiPreviewFrame(frame) {
+  const update = ++uiPreviewUpdate;
+  uiPreviewFrame = frame;
+  uiPreviewWork = uiPreviewWork.catch(() => {}).then(async () => {
+  if (update !== uiPreviewUpdate) return;
+  if (!frame) { $('text').textContent = ''; $('choices').replaceChildren(); return; }
+  runtime.program = frame.program;
+  const state = structuredClone(frame.state);
+  runtime.sceneState = state;
+  if (!frame.dialogOpacityExplicit) state.ui.dialogOpacity = playerTheme.dialog.opacity;
+  state.layers = { ...playerTheme.layers, ...(frame.layerOverrides || {}) };
+  await restorePlayerState(state, runtime);
+  if (update !== uiPreviewUpdate) return;
+  $('speaker-text').textContent = frame.speaker;
+  $('text').innerHTML = window.NovelDialogueText.render(frame.text);
+  $('choices').replaceChildren(...frame.choices.map(makeChoice));
+  $('next').hidden = frame.choices.length > 0;
+  document.body.dataset.previewFrame = frame.id;
+  });
+  return uiPreviewWork;
+}
 let visualBackgroundOffset = { x: 0, y: 0 };
 let visualCamera = { zoom: 1, focusX: 640, focusY: 360 };
 const DEFAULT_RENDER_LAYERS = Object.freeze({ background: 0, video: 1, character: 2, image: 3, fog: 4, dialogue: 5, controls: 6, menu: 7 });
@@ -122,11 +145,25 @@ function applyDialogOpacity(base) {
   currentDialogBaseOpacity = Number.isFinite(Number(base)) ? Number(base) : 1;
   $('dialogue')?.style.setProperty('--dialog-opacity', String(currentDialogBaseOpacity * Number(userUiSettings['ui.dialogOpacity'] ?? 1)));
 }
-window.addEventListener('message', event => {
+let fontThemeUpdate = 0;
+window.addEventListener('message', async event => {
+  if (screenPreviewMode && event.origin === location.origin && event.source === window.parent && event.data?.type === 'novel-screen-preview:config') {
+    try {
+      gameScreenConfig = event.data.screens;
+      userUiSettings = { ...(gameScreenConfig.controlDefaults || {}) };
+      showGameScreen(event.data.screen, { push: false });
+      window.parent.postMessage({ type: 'novel-screen-preview:rendered', screen: event.data.screen }, location.origin);
+    } catch (error) { window.parent.postMessage({ type: 'novel-screen-preview:error', message: error.message }, location.origin); }
+    return;
+  }
   if (!uiPreviewMode || event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'novel-ui-preview:theme') return;
   if (typeof event.data.path !== 'string' || !event.data.theme || typeof event.data.theme !== 'object') return;
   try {
+    const update = ++fontThemeUpdate;
+    await NovelFonts.loadTheme(event.data.theme);
+    if (update !== fontThemeUpdate) return;
     applyPlayerUi(event.data.path, event.data.theme);
+    if (!screenPreviewMode) void renderUiPreviewFrame(event.data.frame || uiPreviewFrame).catch(error => console.warn(error));
   } catch (error) {
     console.warn('編集中のUIテーマをプレビューに適用できませんでした。', error);
   }
@@ -155,6 +192,15 @@ function applyUiFontFamily() {
   const selected = userUiSettings['ui.fontFamily'] ?? gameScreenConfig?.controlDefaults?.['ui.fontFamily'] ?? 'default';
   const family = selected === 'gothic' ? 'sans-serif' : selected === 'mincho' ? 'serif' : '';
   $('stage')?.style.setProperty('font-family', family);
+  if (playerTheme) {
+    const chosen = id => family || NovelFonts.family(id || playerTheme.font);
+    $('text').style.fontFamily = chosen(playerTheme.dialog.message.font);
+    $('speaker-text').style.fontFamily = chosen(playerTheme.dialog.nameplate.text.font);
+    $('choices').querySelectorAll('.choice').forEach((button, index) => {
+      const image = makeChoice(button.getAttribute('aria-label'), index).querySelector('img');
+      button.querySelector('img')?.replaceWith(image);
+    });
+  }
 }
 function characterVoiceGain(characterId) {
   if (!characterId) return 1;
@@ -217,25 +263,40 @@ function autoAdvanceDelay() {
   return Math.round(8500 - Math.max(0, Math.min(1, speed)) * 7600);
 }
 async function revealDialogueText(fullText) {
-  const speed = Number(userUiSettings['ui.textSpeed'] ?? gameScreenConfig?.controlDefaults?.['ui.textSpeed'] ?? 1);
-  const interval = Math.round((1 - Math.max(0, Math.min(1, speed))) * 48);
-  const characters = Array.from(fullText);
-  $('text').textContent = '';
-  if (!interval || !characters.length) { $('text').textContent = fullText; return; }
+  activeTextReveal?.();
+  const richText = window.NovelDialogueText.parse(fullText);
+  const root = $('text');
+  const speed = Number(userUiSettings['ui.textSpeed'] ?? gameScreenConfig?.controlDefaults?.['ui.textSpeed'] ?? 0.65);
+  const interval = Math.round(60 - 48 * Math.max(0, Math.min(1, Number.isFinite(speed) ? speed : 0.65)));
+  if (!richText.glyphs.length) { root.textContent = ''; return; }
+  // Lay out the complete line once. Invisible future characters keep line
+  // wrapping, ruby width, and decoration geometry stable during playback.
+  root.innerHTML = window.NovelDialogueText.renderStreaming(richText);
+  root.scrollTop = 0;
+  root.dataset.streaming = 'true'; root.setAttribute('aria-busy', 'true');
+  const characters = [...root.querySelectorAll('[data-stream-index]')];
+  const readings = [...root.querySelectorAll('[data-stream-end]')];
   await new Promise(resolve => {
-    let index = 0, timer = null, finished = false;
+    let count = 0, frame = 0, finished = false;
+    const started = performance.now();
     const finish = () => {
       if (finished) return;
-      finished = true; clearTimeout(timer); $('text').textContent = fullText;
+      finished = true; cancelAnimationFrame(frame);
+      root.innerHTML = window.NovelDialogueText.render(richText);
+      delete root.dataset.streaming; root.setAttribute('aria-busy', 'false');
       if (activeTextReveal === finish) activeTextReveal = null;
       resolve();
     };
     activeTextReveal = finish;
     const step = () => {
       if (finished) return;
-      $('text').append(characters[index++]);
-      if (index >= characters.length) finish();
-      else timer = setTimeout(step, interval);
+      const next = Math.min(characters.length, 1 + Math.floor((performance.now() - started) / interval));
+      for (; count < next; count++) characters[count].style.visibility = 'visible';
+      for (const reading of readings) if (Number(reading.dataset.streamEnd) <= count) reading.style.visibility = 'visible';
+      const last = characters[count - 1];
+      if (last && last.offsetTop + last.offsetHeight > root.scrollTop + root.clientHeight) root.scrollTop = last.offsetTop + last.offsetHeight - root.clientHeight;
+      if (count >= characters.length) finish();
+      else frame = requestAnimationFrame(step);
     };
     step();
   });
@@ -313,20 +374,35 @@ function uiAsset(themePath, image) {
 function uiBackground(themePath, image, fallback) {
   return image ? `url("${uiAsset(themePath, image)}") center / 100% 100% no-repeat` : fallback;
 }
+function uiTextColor(color) {
+  const [r, g, b, a = 255] = color;
+  return `rgba(${r},${g},${b},${a / 255})`;
+}
 function applyPlayerUi(themePath, theme) {
   playerTheme = { path: themePath, ...theme };
+  applyUiFontFamily();
   const { screen, dialog, choices } = theme;
   applyRenderLayers(theme.layers || DEFAULT_RENDER_LAYERS);
   const stage = $('stage'), dialogue = $('dialogue'), speaker = $('speaker'), speakerText = $('speaker-text'), text = $('text'), choiceBox = $('choices');
   stage.style.width = `${screen.width}px`; stage.style.height = `${screen.height}px`;
   Object.assign(dialogue.style, { left: `${dialog.x}px`, top: `${dialog.y}px`, right: 'auto', bottom: 'auto', width: `${dialog.width}px`, height: `${dialog.height}px`, minHeight: '0', padding: '0', borderRadius: dialog.image ? '0' : '12px' });
-  dialogue.style.setProperty('--dialog-background', uiBackground(themePath, dialog.image, '#07111ddd'));
-  dialogue.style.setProperty('--dialog-border', dialog.image ? '0' : '1px solid #8ab8d8');
+  dialogue.style.setProperty('--dialog-background', uiBackground(themePath, dialog.image, '#211923ee'));
+  dialogue.style.setProperty('--dialog-border', dialog.image ? '0' : '1px solid #81516b');
   applyDialogOpacity(dialog.opacity ?? 1);
-  Object.assign(text.style, { position: 'absolute', left: `${dialog.message.x}px`, top: `${dialog.message.y}px`, width: `${dialog.message.width}px`, height: `${dialog.message.height}px`, overflowX: 'hidden', overflowY: 'auto', fontSize: `${dialog.message.size}px`, color: `rgba(${dialog.message.color.join(',')})` });
-  Object.assign(speaker.style, { position: 'absolute', display: 'grid', placeItems: 'center', left: `${dialog.nameplate.x}px`, top: `${dialog.nameplate.y}px`, width: `${dialog.nameplate.width}px`, height: `${dialog.nameplate.height}px`, color: `rgba(${dialog.nameplate.text.color.join(',')})`, fontSize: `${dialog.nameplate.text.size}px`, background: uiBackground(themePath, dialog.nameplate.image, '#1d344dcc'), borderRadius: dialog.nameplate.image ? '0' : '6px' });
+  Object.assign(text.style, { position: 'absolute', left: `${dialog.message.x}px`, top: `${dialog.message.y}px`, width: `${dialog.message.width}px`, height: `${dialog.message.height}px`, overflowX: 'hidden', overflowY: 'auto', fontSize: `${dialog.message.size}px`, color: uiTextColor(dialog.message.color) });
+  Object.assign(speaker.style, { position: 'absolute', display: 'grid', placeItems: 'center', left: `${dialog.nameplate.x}px`, top: `${dialog.nameplate.y}px`, width: `${dialog.nameplate.width}px`, height: `${dialog.nameplate.height}px`, color: uiTextColor(dialog.nameplate.text.color), fontSize: `${dialog.nameplate.text.size}px`, background: uiBackground(themePath, dialog.nameplate.image, '#3b2638ee'), borderRadius: dialog.nameplate.image ? '0' : '6px' });
   Object.assign(speakerText.style, { position: 'absolute', left: `${dialog.nameplate.text.x || 0}px`, top: `${dialog.nameplate.text.y || 0}px`, width: `${dialog.nameplate.text.width}px`, height: `${dialog.nameplate.text.height}px`, display: 'grid', placeItems: 'center', overflow: 'hidden' });
   Object.assign(choiceBox.style, { position: 'absolute', left: `${choices.x - dialog.x}px`, top: `${choices.y - dialog.y}px`, width: `${choices.width}px`, height: `${choices.height}px`, overflowY: 'auto', overflowX: 'hidden' });
+  // Existing options must receive the new theme too, including the rasterized
+  // label, normal/selected artwork, item height and inter-item spacing.
+  for (const [index, previous] of [...choiceBox.querySelectorAll(':scope > .choice')].entries()) {
+    const focused = document.activeElement === previous;
+    const replacement = makeChoice(previous.getAttribute('aria-label') || '', index);
+    replacement.onclick = previous.onclick;
+    replacement.disabled = previous.disabled;
+    previous.replaceWith(replacement);
+    if (focused) replacement.focus({ preventScroll: true });
+  }
   renderPlayerControls(theme.controls || defaultPlayerControls(), theme.screen, dialog);
   const fog = screen.backdrop?.bottomFog;
   let fogLayer = $('bottom-fog');
@@ -349,18 +425,14 @@ function applyPlayerUi(themePath, theme) {
   if (!playerStageFitHandler) {
     playerStageFitHandler = () => {
       const currentScreen = playerTheme.screen;
-      const portrait = innerHeight > innerWidth;
-      // Fill the viewport to avoid letterboxing. The stage remains clipped at its
-      // edges, which is preferable to unused black bands above and below the game.
-      const scale = portrait
-        ? Math.max(innerWidth / currentScreen.height, innerHeight / currentScreen.width)
-        : Math.max(innerWidth / currentScreen.width, innerHeight / currentScreen.height);
+      // Preserve the complete authored canvas, just as the editor preview does.
+      const scale = Math.min(innerWidth / currentScreen.width, innerHeight / currentScreen.height);
       stage.style.position = 'fixed';
       stage.style.left = '50%';
       stage.style.top = '50%';
       stage.style.margin = '0';
       stage.style.transformOrigin = 'center center';
-      stage.style.transform = `translate(-50%, -50%) ${portrait ? 'rotate(90deg) ' : ''}scale(${scale})`;
+      stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
     };
     window.addEventListener('resize', playerStageFitHandler);
     window.visualViewport?.addEventListener('resize', playerStageFitHandler);
@@ -428,6 +500,7 @@ function renderPlayerControls(controls, screen, dialog) {
 }
 
 function playScreenMusic(assetPath) {
+  if (uiPreviewMode) return;
   pendingScreenMusic = assetPath || '';
   if (!pendingScreenMusic) return;
   stopBgm();
@@ -452,20 +525,44 @@ function makeChoice(label, index) {
   button.style.margin = `0 0 ${choices.gap}px`;
   button.style.backgroundImage = choices.image ? `url("${uiAsset(path, choices.image)}")` : 'none';
   button.style.backgroundSize = '100% 100%';
-  button.style.backgroundColor = choices.image ? 'transparent' : '#10243acc';
-  button.style.border = choices.image ? '0' : '1px solid #8ab8d8';
+  button.style.backgroundColor = choices.image ? 'transparent' : '#281d2aee';
+  button.style.border = choices.image ? '0' : '1px solid #81516b';
   button.style.borderRadius = choices.image ? '0' : '8px';
-  button.style.color = `rgba(${choices.text.color.join(',')})`;
+  button.style.color = uiTextColor(choices.text.color);
   button.style.fontSize = `${choices.text.size}px`;
   button.setAttribute('aria-label', label);
-  const text = document.createElement('span');
-  text.textContent = label;
-  Object.assign(text.style, { position: 'absolute', left: `${choices.text.x}px`, top: `${choices.text.y}px`, width: `${choices.text.width}px`, height: `${choices.text.height}px`, overflow: 'hidden', whiteSpace: 'pre-wrap', textAlign: 'left' });
-  button.append(text);
+  const labelImage = document.createElement('img');
+  labelImage.alt = '';
+  labelImage.setAttribute('aria-hidden', 'true');
+  const pixelRatio = 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(choices.text.width * pixelRatio));
+  canvas.height = Math.max(1, Math.round(choices.text.height * pixelRatio));
+  const context = canvas.getContext('2d');
+  context.scale(pixelRatio, pixelRatio);
+  const preference = userUiSettings['ui.fontFamily'] ?? gameScreenConfig?.controlDefaults?.['ui.fontFamily'] ?? 'default';
+  const fontFamily = preference === 'mincho' ? '"MS Mincho", "Hiragino Mincho ProN", serif' : preference === 'gothic' ? 'sans-serif' : NovelFonts.family(choices.text.font || playerTheme.font) || 'Meiryo, sans-serif';
+  context.font = `${choices.text.size}px ${fontFamily}`;
+  context.fillStyle = uiTextColor(choices.text.color);
+  context.textBaseline = 'top';
+  let line = '', lineY = 0;
+  const lineHeight = Math.max(choices.text.size, choices.text.height);
+  for (const character of label) {
+    if (character === '\n' || (line && context.measureText(line + character).width > choices.text.width)) {
+      context.fillText(line, 0, lineY, choices.text.width);
+      line = character === '\n' ? '' : character;
+      lineY += lineHeight;
+    } else line += character;
+    if (lineY >= choices.text.height) break;
+  }
+  if (line && lineY < choices.text.height) context.fillText(line, 0, lineY, choices.text.width);
+  labelImage.src = canvas.toDataURL('image/png');
+  Object.assign(labelImage.style, { position: 'absolute', left: `${choices.text.x}px`, top: `${choices.text.y}px`, width: `${choices.text.width}px`, height: `${choices.text.height}px`, objectFit: 'contain', pointerEvents: 'none' });
+  button.append(labelImage);
   const setActive = active => {
-    const image = active ? choices.activeImage : choices.image;
+    const image = active ? choices.activeImage || choices.image : choices.image;
     button.style.backgroundImage = image ? `url("${uiAsset(path, image)}")` : 'none';
-    if (!choices.image && !choices.activeImage) button.style.backgroundColor = active ? '#285577' : '#10243acc';
+    if (!choices.image && !choices.activeImage) button.style.backgroundColor = active ? '#285577' : '#281d2aee';
   };
   setActive(index === 0);
   button.addEventListener('mouseenter', () => setActive(true));
@@ -534,7 +631,9 @@ function openSlotScreen(action) {
 }
 function selectedSlotRole() { return gameScreenConfig?.screens?.[activeGameScreen]?.role || ''; }
 function firstEmptySlot(except = -1) {
-  for (let index = 0; index < 120; index++) if (index !== except && saveSlotState(index) === 'empty') return index;
+  const screen = gameScreenConfig?.screens?.[screenForRole('save-slots')];
+  const count = (screen?.slotLayout?.count || 8) * (screen?.slotPages || 1);
+  for (let index = 0; index < count; index++) if (index !== except && saveSlotState(index) === 'empty') return index;
   return -1;
 }
 function updateSlotTools(overlay) {
@@ -561,9 +660,20 @@ function updateSlotTools(overlay) {
     button.disabled = !enabled;
     button.style.opacity = String(Number(button.dataset.screenOpacity || 1) * (enabled ? 1 : 0.42));
     button.classList.toggle('slot-tool-disabled', !enabled);
-    if (action === 'slot-delete') button.textContent = selectedSlotIndex >= 0 && deleteArmedSlotIndex === selectedSlotIndex ? 'もう一度押して消去' : 'データ消去';
-    if (action === 'slot-lock') button.textContent = locked ? 'ロック解除' : 'ロック';
+    if (action === 'slot-delete') setImageButtonLabel(button, selectedSlotIndex >= 0 && deleteArmedSlotIndex === selectedSlotIndex ? '\u3082\u3046\u4e00\u5ea6\u62bc\u3057\u3066\u6d88\u53bb' : '\u30c7\u30fc\u30bf\u6d88\u53bb');
+    if (action === 'slot-lock') setImageButtonLabel(button, locked ? '\u30ed\u30c3\u30af\u89e3\u9664' : '\u30ed\u30c3\u30af');
   }
+}
+function setImageButtonLabel(button, label) {
+  if (!button) return;
+  const artClass = [...button.classList].find(name => /^art-[0-9a-f]{8}$/.test(name));
+  if (!artClass) { button.textContent = label; return; }
+  let hash = 2166136261;
+  for (const byte of new TextEncoder().encode(label)) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+  button.classList.remove(artClass);
+  button.classList.add(`art-${hash.toString(16).padStart(8, '0')}`);
+  button.setAttribute('aria-label', label);
+  button.title = label;
 }
 async function runSelectedSlotAction(action) {
   const source = selectedSlotIndex;
@@ -707,7 +817,7 @@ async function captureSaveThumbnail(includeDialogue = true) {
     const dialog = $('dialogue'), dialogRect = elementRect(dialog);
     const dialogOpacity = Number(getComputedStyle(dialog, '::before').opacity || 1);
     const dialogDrawn = playerTheme.dialog.image && await drawImage(assetUrl(playerTheme.dialog.image), dialogRect, 'fill', dialogOpacity);
-    if (!dialogDrawn) { context.globalAlpha = dialogOpacity; context.fillStyle = getComputedStyle(dialog, '::before').backgroundColor; if (context.fillStyle === 'rgba(0, 0, 0, 0)') context.fillStyle = '#07111ddd'; context.fillRect(dialogRect.x, dialogRect.y, dialogRect.width, dialogRect.height); context.globalAlpha = 1; }
+    if (!dialogDrawn) { context.globalAlpha = dialogOpacity; context.fillStyle = getComputedStyle(dialog, '::before').backgroundColor; if (context.fillStyle === 'rgba(0, 0, 0, 0)') context.fillStyle = '#211923ee'; context.fillRect(dialogRect.x, dialogRect.y, dialogRect.width, dialogRect.height); context.globalAlpha = 1; }
     const speaker = $('speaker'), speakerRect = elementRect(speaker);
     if (playerTheme.dialog.nameplate.image) await drawImage(assetUrl(playerTheme.dialog.nameplate.image), speakerRect, 'fill');
     else { context.fillStyle = getComputedStyle(speaker).backgroundColor; context.fillRect(speakerRect.x, speakerRect.y, speakerRect.width, speakerRect.height); }
@@ -990,7 +1100,7 @@ function showGameScreen(id, { push = true } = {}) {
         for (const entry of entries) {
           const row = document.createElement('div'); row.className = 'history-entry';
           if (entry.speaker) { const speaker = document.createElement('span'); speaker.className = 'history-speaker'; speaker.textContent = entry.speaker; row.append(speaker); }
-          const text = document.createElement('span'); text.className = 'history-text'; text.textContent = entry.text; row.append(text); host.append(row);
+          const text = document.createElement('span'); text.className = 'history-text'; text.innerHTML = window.NovelDialogueText.render(entry.text); row.append(text); host.append(row);
         }
         requestAnimationFrame(() => { host.scrollTop = host.scrollHeight; });
       },
@@ -1049,7 +1159,9 @@ function showGameScreen(id, { push = true } = {}) {
   }
   for (const item of screen.items || []) {
     if (item.type !== 'button') continue;
-    const button = document.createElement('button'); button.type = 'button'; button.className = 'game-screen-button'; button.setAttribute('aria-label', item.label);
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'game-screen-button';
+    if (item.display === 'image') button.classList.add('game-screen-image-button');
+    button.setAttribute('aria-label', item.label);
     if (item.action === 'continue' && latestSaveSlotIndex() < 0) button.disabled = true;
     const label = document.createElement('span'); label.textContent = item.label; button.append(label);
     if (item.display === 'image') label.hidden = true;
@@ -1795,7 +1907,10 @@ $('dialogue').addEventListener('click', (event) => {
   if (activeTextReveal) { activeTextReveal(); return; }
   $('next').click();
 });
-$('next').addEventListener('click', () => activeTextReveal?.());
+$('next').addEventListener('click', event => {
+  if (!activeTextReveal) return;
+  event.preventDefault(); event.stopImmediatePropagation(); activeTextReveal();
+}, { capture: true });
 window.addEventListener('keydown', (event) => {
   if (/^F(?:[1-9]|1[0-2])$/.test(event.key) && (gameStarted || activeGameScreen) && !$('stage').dataset.videoBlocking) {
     event.preventDefault();
@@ -1910,11 +2025,10 @@ const runtime = new NovelRuntime.Runtime({
       if (currentExecution?.key) seenSayLines.add(currentExecution.key);
       if (skipActive) {
         const skipAllowed = !settingOn('ui.skipUnseen') || currentExecution?.previouslySeen;
-        if (skipAllowed) { $('text').textContent = fullText; return; }
+        if (skipAllowed) { $('text').innerHTML = window.NovelDialogueText.render(fullText); return; }
         skipActive = false;
       }
       await revealDialogueText(fullText);
-      $('text').scrollTop = 0;
       const restoreOpacity = rt.sceneState.ui?.dialogOpacity ?? playerTheme?.dialog?.opacity ?? 1;
       if (operation?.dialogOpacityTemporary) applyDialogOpacity(operation.dialogOpacity);
       try { await new Promise(resolve => {
@@ -1929,15 +2043,22 @@ const runtime = new NovelRuntime.Runtime({
     } else await command({ name, args, operation, runtime: rt });
   },
   async start() {
-    if (!gameScreenConfig?.screens?.[gameScreenConfig.initial]) throw Error('start()を使うには開始画面を設定してください');
-    await new Promise((resolve, reject) => {
+    if (!gameScreenConfig?.screens?.[gameScreenConfig.initial]) throw Error('screen title を使うには開始画面を設定してください');
+    const dialogueHidden = $('dialogue').hidden;
+    const controlsHidden = $('player-controls')?.hidden;
+    $('dialogue').hidden = true;
+    if ($('player-controls')) $('player-controls').hidden = true;
+    try { await new Promise((resolve, reject) => {
       startWaitResolve = resolve;
       try { showGameScreen(gameScreenConfig.initial, { push: false }); }
       catch (error) {
         if (startWaitResolve === resolve) startWaitResolve = null;
         reject(error);
       }
-    });
+    }); } finally {
+      $('dialogue').hidden = dialogueHidden;
+      if ($('player-controls')) $('player-controls').hidden = controlsHidden ?? false;
+    }
   },
   sceneState(state, event) {
     document.body.dataset.sceneRevision = String(state.revision);
@@ -2024,7 +2145,7 @@ async function restorePlayerState(state, rt) {
   applyRenderLayers(state.layers || playerTheme?.layers || DEFAULT_RENDER_LAYERS);
   const bgm = state.audio?.bgm;
   stopBgm();
-  if (bgm?.asset) {
+  if (!uiPreviewMode && bgm?.asset) {
     const audio = $('bgm'); audio.loop = true; audio.dataset.audioKind = 'bgm'; audio.dataset.userGain = String(Number(bgm.gain ?? 1)); activeUiAudio.add(audio); audio.src = url('bgm', bgm.asset); audio.volume = Number(bgm.gain ?? 1);
     try { await connectBgmAudio(audio, audio.volume); await audio.play(); bgmLayers.add(audio); applyUiAudioMix(); }
     catch { /* Audio may remain blocked until the next input after a reload. */ }
@@ -2061,22 +2182,18 @@ async function launchGame(source = launchName || scenarioLaunchName, debug = lau
 }
 (async () => {
   const ui = await (await fetch('/api/player-ui')).json();
+  await NovelFonts.loadTheme(ui.theme);
   applyPlayerUi(ui.path, ui.theme);
+  if (screenPreviewMode) {
+    $('dialogue').hidden = true;
+    $('text').textContent = '';
+    $('speaker-text').textContent = '';
+    if ($('player-controls')) $('player-controls').hidden = true;
+    window.parent.postMessage({ type: 'novel-screen-preview:ready' }, location.origin);
+    return;
+  }
   if (uiPreviewMode) {
-    $('speaker-text').textContent = '妹';
-    $('text').textContent = 'おはよう。もう起きてたんだ？\n今日はいつもより少し早く出かけよう。';
-    $('choices').replaceChildren(
-      makeChoice('朝食を食べてから出かける', 0),
-      makeChoice('急いで支度をする', 1),
-      makeChoice('窓の外を少し眺める', 2),
-    );
-    try {
-      const imageData = await (await fetch('/api/ui-assets')).json();
-      const images = imageData.images || [];
-      const assetUrl = value => '/asset/' + String(value || '').replaceAll('\\', '/').replace(/^asset\//i, '').split('/').map(encodeURIComponent).join('/');
-      const background = images.find(value => /^bg\//i.test(value));
-      if (background) $('background').style.backgroundImage = `url("${assetUrl(background)}")`;
-    } catch { /* A project without indexed artwork still previews the real UI renderer. */ }
+    $('text').textContent = ''; $('speaker-text').textContent = ''; $('choices').replaceChildren();
     window.parent.postMessage({ type: 'novel-ui-preview:ready' }, location.origin);
     return;
   }

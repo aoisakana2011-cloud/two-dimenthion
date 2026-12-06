@@ -9,7 +9,7 @@
 - **アセットルート**: `asset_dir` が示すプロジェクト相対ディレクトリです。既定名は `asset` です。
 - **設定ルート**: 通常は `<project>/setting`、旧レイアウトではプロジェクトルートそのものです。
 - **データルート**: `<project>/.novel` です。プロジェクトメタデータ、生成インデックス、ビルド成果物を置きます。
-- **エントリ**: 既定ではCLIとEditor Buildのどちらも、シナリオルート配下の `start_file` を使います。CLIは最初の位置引数で、Editor Buildは要求された場合の `name` でentryを上書きできます。`game-screens.json` の初期画面を出す位置はentry TDS内の `start()` で指定します。
+- **エントリ**: 既定ではCLIとEditor Buildのどちらも、シナリオルート配下の `start_file` を使います。CLIは最初の位置引数で、Editor Buildは要求された場合の `name` でentryを上書きできます。`game-screens.json` の初期画面を出す位置はentry TDS内の `screen title` で指定します。
 - **パッケージ**: `format: "novel-script-package"`、version 1、エントリの `program`、シナリオルート内の全 `.tds` ファイルを格納する `files`、UIメタデータを持つJSONです。参照アセットはパッケージの隣にコピーされます。
 
 本書はJavaScript実装の現状を記述します。例は現在受理される形式を示すもので、すべての任意設定にGUI編集機能があることを保証するものではありません。
@@ -40,7 +40,7 @@ project/
   .novel/
 ```
 
-設定テンプレートには `scenario_dir = senario`、`asset_dir = asset`、`start_file = main.tds` とディレクトリ名由来のタイトルが入ります。`main.tds` には `scene main` の例を作成し、`setting/game-screens.json` には `start()` から開く初期Start screenを生成します。`setting/player-ui.json` は初期化時には作成せず、未作成の場合はエディターAPIが既定テーマを返します。
+設定テンプレートには `scenario_dir = senario`、`asset_dir = asset`、`start_file = main.tds` とディレクトリ名由来のタイトルが入ります。`main.tds` には `scene main` の例を作成し、`setting/game-screens.json` には `screen title` から開く初期Start screenを生成します。`setting/player-ui.json` は初期化時には作成せず、未作成の場合はエディターAPIが既定テーマを返します。
 
 初期化時のREADMEは `player-ui.json`、`game-screens.json`、画面文書、任意の `story-adaptation.md`、静的変数、保存場所などの慣例も説明します。
 
@@ -254,7 +254,7 @@ include "std/math.tds" as math
 
 Native Playerは、必須envelopeの`format`/`version`/`source`/`program`/`files`/`native_ui`と、CompiledProgramのversionおよび`assets`、`characters`、`globals`、`functions`、`scenes`、`variables` arrayを実行前に検証します。`debug`だけは省略可能で、指定時はbooleanでなければなりません。`source`は`files`のkeyとして存在し、各entryは同じCompiledProgram形状である必要があります。
 
-現行プロジェクトでは、ゲーム画面のコンパイル用キャンバスは、Player UI設定がある場合は `player-ui.json` の `screen`、なければ `screenDocumentCompiler.DEFAULT_CANVAS` から決まります。コンパイル後の画面データに記録されます。旧 `titleScene` は後方互換のため形状を検証して読み込みますが、entry選択、Scene Flow、シーン順序、起動画面の表示には使いません。既定entryは `start_file` で、CLI inputまたは明示されたEditor Buildの `name` があればそちらを使います。開始画面はJSONまたはcustom templateに実行可能な `start` actionを持たせ、選択されたentry TDSから明示的に `start()` を呼びます。
+現行プロジェクトでは、ゲーム画面のコンパイル用キャンバスは、Player UI設定がある場合は `player-ui.json` の `screen`、なければ `screenDocumentCompiler.DEFAULT_CANVAS` から決まります。コンパイル後の画面データに記録されます。旧 `titleScene` は後方互換のため形状を検証して読み込みますが、entry選択、Scene Flow、シーン順序、起動画面の表示には使いません。既定entryは `start_file` で、CLI inputまたは明示されたEditor Buildの `name` があればそちらを使います。開始画面はJSONまたはcustom templateに実行可能な `start` actionを持たせ、選択されたentry TDSから明示的に `screen title` を呼びます。
 
 パッケージJSONは整形出力され、最後に改行が付きます。隣接するアセットはJSONに埋め込まれません。パッケージと生成された `asset/` ディレクトリは一緒に配布してください。Nativeの通常実行ではセーブデータはOSのユーザーデータ領域に保存されます。`NOVEL_SAVE_ROOT`で保存先を指定でき、テスト用のdummy video driverではパッケージ隣の`saves/`が使われます。旧形式のパッケージ隣`saves/`は新しい保存先へコピー移行されます。
 
@@ -323,7 +323,7 @@ node tools/pack.js [input.tds] [output.nsp.json] [--project <directory>] [--debu
 
 ## 12. エディターの全体ビルドと変更状態
 
-`buildWholeProject(name)` は `configuredEntry(name)` でエントリを選びます。`start_file` を使い、明示的に要求された場合だけ要求ファイルを使います。全シナリオを列挙して、まず構文診断を行います。構文診断がなければ、全ファイルにプロジェクト対応の検証を行います。さらにentryから到達するgoto経路を検査し、`goto` または `start()` なしにscene末尾へ届く経路をblocking warningにします。診断はコード、重大度、ファイル、行・列範囲、メッセージをキーに重複排除されます。エラーまたはblocking warningがあれば `{ok:false, build:true, fileCount, diagnostics, error}` を返します。
+`buildWholeProject(name)` は `configuredEntry(name)` でエントリを選びます。`start_file` を使い、明示的に要求された場合だけ要求ファイルを使います。全シナリオを列挙して、まず構文診断を行います。構文診断がなければ、全ファイルにプロジェクト対応の検証を行います。さらにentryから到達するgoto経路を検査し、`goto` または `screen title` なしにscene末尾へ届く経路をblocking warningにします。診断はコード、重大度、ファイル、行・列範囲、メッセージをキーに重複排除されます。エラーまたはblocking warningがあれば `{ok:false, build:true, fileCount, diagnostics, error}` を返します。
 
 ビルド開始時に同じentryの既存 `.build-state.json` を削除し、失敗後に前回の状態が現在の作品に有効だと判定されないようにします。検証に成功すると、`readScenarioBuildSnapshot(entry)` でビルド前の状態を作ります。スキーマは `{version:1, entry, files:{relativeTdsPath:sha256Hex}}` です。`.novel/build` を確保し、`pack` で `<entry-base>.nsp.json` を作ります。pack後にスナップショットを再計算し、シナリオ内容が変化していたら、現行状態を示すビルド状態ファイルを書かずにビルド失敗とします。問題がなければ `<entry-base>.build-state.json` を書き、パッケージパス `.novel/build/<name>`、ファイル数、命令数を返します。前回成功したpackage本体は失敗時も保持しますが、ビルド状態を削除するためEditorのPlayは再buildを要求します。
 
@@ -384,4 +384,4 @@ CLIは `Packed <input> -> <output>` を成功表示として使い、失敗時�
 
 統合テストはAPIルートや応答形状の期待値も示します。互換性分岐によって動作が異なる場合は、テストのアサーションと現行ソースの両方を確認してください。
 
-`start()` はentry TDSで記述し、実行がその命令に達すると `game-screens.json` の初期画面を表示します。Start操作後は次の命令から実行を再開します。パッケージには画面設定を保存しますが、別のstory sceneをentryとして選択しません。詳しくは[Startup flow](startup-flow.md)を参照してください。
+`screen title` はentry TDSで記述し、実行がその命令に達すると `game-screens.json` の初期画面を表示します。Start操作後は次の命令から実行を再開します。パッケージには画面設定を保存しますが、別のstory sceneをentryとして選択しません。詳しくは[Startup flow](startup-flow.md)を参照してください。

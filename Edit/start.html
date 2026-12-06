@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script>const params = new URLSearchParams(location.search); if (params.has('desktop')) document.documentElement.classList.add('electron-desktop'); if (params.get('platform') === 'darwin') document.documentElement.classList.add('electron-mac');</script>
+    <title>.tds Edit — スタート</title>
+    <link rel="stylesheet" href="/start.css">
+    <script src="/start.js" defer></script>
+  </head>
+  <body>
+    <header class="start-titlebar"><img src="/assets/desktop-icon.png" alt=""><span>.tds Edit</span><span class="titlebar-caption">ノベルゲーム制作エディタ</span></header>
+    <main class="start-main">
+      <section class="start-intro" aria-labelledby="start-heading">
+        <p class="start-eyebrow">NOVEL SCRIPT EDITOR</p>
+        <h1 id="start-heading"><span class="tds-dot">.</span>tds <span class="edit-word">Edit</span></h1>
+        <p class="start-description">シナリオを書き、分岐をつなぎ、<br>ひとつの作品に。</p>
+        <div class="start-actions">
+          <button id="start-new" class="start-action primary" type="button"><span class="action-symbol" aria-hidden="true">＋</span><span>新しい作品を作る<small>空のプロジェクトから始める</small></span><span class="action-arrow" aria-hidden="true">→</span></button>
+          <button id="start-open" class="start-action" type="button"><svg class="action-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M3 7V5h7l2 2h9v13H3V7Z"/><path d="M3 10h18"/></svg><span>作品フォルダーを開く<small>保存済みの作品を選ぶ</small></span><span class="action-arrow" aria-hidden="true">→</span></button>
+        </div>
+      </section>
+      <section class="start-recent" aria-labelledby="recent-heading" aria-busy="true">
+        <div class="recent-heading"><h2 id="recent-heading">最近の作品</h2><span id="recent-count"></span></div>
+        <div id="recent-projects"><p class="recent-empty">作品を確認しています…</p></div>
+      </section>
+    </main>
+    <footer class="start-footer"><span>作品はこのコンピューターのフォルダーに保存されます。</span><span>.tds / Local workspace</span></footer>
+    <p id="start-message" class="start-message" role="status" hidden></p>
+    <dialog id="project-dialog" aria-labelledby="project-dialog-title">
+      <form id="project-form">
+        <p class="dialog-eyebrow">PROJECT</p><h2 id="project-dialog-title">作品フォルダーを開く</h2>
+        <p id="project-dialog-description">setting.txt がある作品フォルダーを指定してください。</p>
+        <label for="project-folder">作品の保存先</label>
+        <div class="folder-input-row"><input id="project-folder" name="folder" required autocomplete="off" spellcheck="false" placeholder="C:\Users\…\My Novel"><button id="project-browse" type="button" hidden>参照…</button></div>
+        <p id="project-form-error" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions"><button id="project-cancel" type="button">キャンセル</button><button id="project-submit" class="primary" type="submit">開く</button></div>
+      </form>
+    </dialog>
+  </body>
+</html>

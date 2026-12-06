@@ -18,7 +18,7 @@
 scene asset character struct pose include int float str bool list dict none
 global const let true false set unset say bg bgm char show at hide image clear
 play se effect wait camera if elif else and or not choice for from to step while
-fn return goto async blocking parallel voice video
+fn return goto async blocking parallel voice video screen
 ```
 
 ここにある `let`、`pose`、`char`、`at` などは予約語であっても、同名のトップレベル文/式を必ず支援することを意味しない。`let` は通常の宣言構文ではなく、宣言は `int x = ...`、`const int x = ...` などである。`character` は宣言名として予約されるが、修飾関数呼び出し `walk.character()` のセグメントに限り例外として許される。標準モジュール `std/motion/walk.tds` の関数宣言 `fn character(...)` は、この修飾APIを提供するための専用例外である。ユーザーシナリオと他のmoduleでは `fn character(...)` を宣言できない。修飾呼び出しの `list` も `runtime.state.characters.list()` 等のセグメントに限り許可される。
@@ -50,7 +50,7 @@ top-item     = asset-decl | character-decl | struct-decl | function-decl
 asset-decl   = "asset", asset-kind, identifier, "=", string, [ volume-option ] ;
 volume-option= "volume", float-number ;
 asset-kind   = "bg" | "char" | "bgm" | "se" | "voice" | "video" | "image" ;
-include-decl = "include", path, "as", identifier ;
+include-decl = "include", path, [ "as", identifier ] ;
 character-decl = "character", identifier, "{", { character-member }, "}" ;
 character-member = identifier, "=", expression, newline
                  | "pose", identifier, "=", string, [ "y_offset", "=", signed-integer ], newline ;
@@ -154,9 +154,11 @@ arguments = expression, { ",", expression } ;
 
 `return` は値を省略可能。関数外の return、戻り値型との不整合、戻り値経路の不足は解析エラー。`goto SceneName` はローカル scene 名を指す。外部ファイル遷移は `goto "chapter/next.tds"` のように引用符で囲む必要がある。Windows の `\\` は `/` に正規化される。絶対パス、`.`/`..`、禁止記号や不正ファイル名は拒否される。実在scene/外部ファイルの到達性は Parser では確定せず、Analyzer/pack がプロジェクト全体で解決する。
 
-`include "common.tds" as common` はトップレベルのみ。非引用パスは空白を含まない字句列として許容される。alias はファイル内で重複不可。循環 include、欠損、別ファイルシンボルの見え方はプロジェクト解析時に解決する。修飾関数呼び出しのalias有効性もその段階で確認する。
+`include common.tds` はトップレベルのみ。引用符と `as` は省略できる。非引用パスには空白を含めない。`as` を省略すると、拡張子を除いたファイル名をaliasとして `common.function()` の形で呼び出す。ファイル名を識別子にできない場合は `as` でaliasを指定する。`include std*` は同梱の全標準モジュールを `math`、`text`、`collections`、`walk`、`effects` のaliasで読み込む専用構文で、`as` は指定できない。その他のワイルドカード指定には対応しない。alias は一括読み込みの展開後もファイル内で重複不可。循環 include、欠損、別ファイルシンボルの見え方はプロジェクト解析時に解決する。修飾関数呼び出しのalias有効性もその段階で確認する。
 
 ### 5.3 say とエンジンコマンド
+
+`say` の本文は変数展開後に青空文庫式のインライン注記として表示される。`漢字《かんじ》`、`｜混在する親文字《よみ》`、`本文［＃「本文」に傍点］`、`［＃太字］本文［＃太字終わり］` などを文字列内に記述できる。ParserやCompilerは注記を別命令にせず、元の文字列を保持する。Browser／Nativeの会話表示と履歴がルビ・文字装飾を解釈する。注記の範囲は1回のsay内で完結する。未対応／不成立の注記はそのまま表示する。対応範囲と例は[言語ガイド](tds-language-and-editor-guide.md#セリフとナレーション内の注記)を参照。
 
 `say "本文"` は話者 `narrator` の省略形。`say hero "本文"` は指定話者。本文は文字列リテラルに限らず文字列型式を利用できるが、話者を省いた形では先頭が文字列リテラルである特別な許容条件がテストされている。任意の文字列式を含める場合は `say narrator expression` と明示する。任意の追加引数として `opacity expression` が Parser にある。
 
@@ -280,6 +282,6 @@ scene opening {
 | include/module/goto | `src/checker/analyzer.ts` と project resolver; `test/parser.test.js`: `parses aliased module imports and qualified function calls`, `normalizes Windows separators in goto scene paths`, `requires external goto paths to be quoted while preserving local scene names`; `test/scene-graph-include-scope.test.cjs` |
 
 この索引は代表例であり、テストファイル内には値域、定数伝播、短絡、経路合流、到達性、診断範囲、最適化との契約を扱う追加テストが多数ある。仕様変更時は Parser だけでなく Checker/Analyzer/Compiler とプロジェクト解決のテストも合わせて更新する。
-## Front-end screen intrinsic: `start()`
+## タイトル画面の表示: `screen title`
 
-TDSのcall syntaxでは、予約済みの0引数intrinsicとして`start()`を使用できる。この名前はLexerのkeywordではないが、`start`という名前のfunction declarationはtype checkingで拒否される。戻り値はなく、top-level、scene内、呼び出されたfunction内でstandalone statementとして使える。expressionの値として使うことはできない。Runtimeでは現在のinstruction streamを一時停止して、設定されたinitial game screenを表示する。screenのstart actionが実行されると、次のinstructionから再開する。引数を渡すとtype errorになる。functionは、その呼び出し箇所まで実行された場合にだけscreenを開く。[startup-flow.md](startup-flow.md)を参照。
+`screen title` は設定された開始画面を表示し、Start操作を待つ命令です。top-level、scene内、呼び出されたfunction内で使えます。Start操作後は次の命令から再開します。シーン移動には `goto` を使います。括弧や引数、式としての使用はできません。旧 `start()` は構文エラーとなるため `screen title` に変更してください。[startup-flow.md](startup-flow.md)を参照。

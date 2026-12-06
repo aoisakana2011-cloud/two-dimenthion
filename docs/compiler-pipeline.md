@@ -170,7 +170,7 @@ Browserは`Edit/runtime.js`、Nativeは`native/runtime.hpp`等が同じCompiledP
 | include / file graph / flow | `test/runtime.test.js` と `test/scene-graph-include-scope.test.cjs`。alias、循環/重複、goto到達、初期化前global、Windows separator |
 | filesystem境界とpack設定 | `test/project-layout.test.js`, `test/project-settings-security.test.js`, `test/full-workflow-e2e.cjs`。root外path、symlink/hardlink、設定、安全なasset copy |
 | Browser runtime | `test/browser-check.cjs`, `test/runtime.test.js`。実ブラウザ確認とRuntime単体境界を区別 |
-| Native runtime | `test/native-smoke.cjs`, `test/native-title-scene.cjs`, `test/runtime.test.js`. Native parity tests run when `NOVEL_NATIVE_EXE` or the default `native/build/Release/novel_player.exe` exists; otherwise they are skipped. Run `test/native-smoke.cjs` separately for Native smoke. `native-title-scene.cjs` は automated smoke と、`--start-runtime-smoke` によるSDL入力後の `start()` 継続実行を個別に検査 |
+| Native runtime | `test/native-smoke.cjs`, `test/native-title-scene.cjs`, `test/runtime.test.js`. Native parity tests run when `NOVEL_NATIVE_EXE` or the default `native/build/Release/novel_player.exe` exists; otherwise they are skipped. Run `test/native-smoke.cjs` separately for Native smoke. `native-title-scene.cjs` は automated smoke と、`--start-runtime-smoke` によるSDL入力後の `screen title` 継続実行を個別に検査 |
 
 テスト名だけでは現在の実行結果を示さない。ドキュメント更新自体ではsuiteを実行していない。compile最適化を変更したらcompiler differentialとruntime、pack/includeを変更したらproject/flow/security、command semanticsを変更したらBrowserとNativeの該当経路を選ぶ。
 
@@ -182,8 +182,8 @@ Browserは`Edit/runtime.js`、Nativeは`native/runtime.hpp`等が同じCompiledP
 - range loopの境界変更時はsigned 64-bitの最大値・最小値で最終step後に安全に終了することも確認する（`test/compiler-differential.test.js`: `range loops terminate consistently at signed 64-bit endpoints`）。
 - pack変更時は単体compile成功では不十分。全scenario graph、include alias、external character、static variables、asset実コピー、path境界を検査する。
 - `version:2`の命令schemaと`version:1`のpackage envelopeを混同しない。外部reader/runtimeを更新する場合は両versionを明示的に扱う。
-## `start()` のcompileとeffect
+## `screen title` のcompileとeffect
 
-Parserは`start()`を通常のcall statementとして保持する。Type checkerは予約名として認識し、引数が0個であることを検証して、戻り値のtypeを`none`にする。Compilerは通常のcall instructionを生成し、BrowserとNativeのruntimeはこのintrinsicを受け取ってscreen hostの完了を待つ。Effect analysisでは`start()`をpure builtinではなく、状態変更と中断を伴う呼び出しとして扱う。
+Parserは`screen title`を画面表示commandとして保持する。Type checkerは表示先が`title`であることを検証する。Compilerは既存package形式の内部`start` call instructionへ変換し、BrowserとNativeのruntimeはscreen hostの完了を待つ。旧`start()`は構文エラーになる。Effect analysisでは画面表示をpure expressionではなく、状態変更と中断を伴う処理として扱う。
 
-Editorの明示的なBuild passとCLIの`tools/pack.js`は、entry sceneから到達可能な`goto`経路もたどり、各scene pathを解析する。`goto`も`start()`も呼ばずにscene末尾へ到達するpathがあると、`start-screen-not-returned` warningを出してprojectのbuild/package生成を止める。公開APIの`pack()`は、単独または部分的なTDS programのcompileやruntime testにも引き続き使える。このdiagnosticはBuild時だけに出すため、編集中の単一file compileやIDEのlive feedbackは継続できる。終端経路では明示的にsceneを遷移するか、front-endを表示するために`start()`を呼ぶ。EditorではこのwarningをBuild/Play toolbarの下にcompact notificationとして表示し、ユーザーが×を押すまで残す。各warningから該当するfile:lineへ移動できる。CLIはwarningを `file:line:column [code]` として表示する。[IDE diagnostics](ide-spec.md#front-end-screen-in-scene-flow)を参照。
+Editorの明示的なBuild passとCLIの`tools/pack.js`は、entry sceneから到達可能な`goto`経路をたどり、各scene pathを解析する。scene末尾へ到達するpathがあると、`scene-missing-transition` errorを出してprojectのbuild/package生成を止める。`screen title` は画面を閉じた後に復帰するため、その後にも遷移が必要になる。`if`・`choice`のすべての分岐が遷移すれば、最後の行に別の`goto`を追加する必要はない。公開APIの`pack()`は、単独または部分的なTDS programのcompileやruntime testにも引き続き使える。このdiagnosticはBuild時だけに出すため、編集中の単一file compileやIDEのlive feedbackは継続できる。Editorでは通常のエラー診断として表示し、CLIは `file:line:column [code]` として表示する。[IDE diagnostics](ide-spec.md#front-end-screen-in-scene-flow)を参照。

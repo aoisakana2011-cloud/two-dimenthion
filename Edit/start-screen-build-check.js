@@ -1,5 +1,6 @@
 // Build-only control-flow guard: every reachable scene must explicitly
-// transition with goto or call start() before it can reach its end.
+// transition with goto before it can reach its end. screen title suspends and then
+// resumes execution; displaying a screen does not terminate the scene.
 module.exports = function startScreenBuildDiagnostics(sources, entry, resolvedFunctionsByFile = new Map(), metadata = {}) {
   const { parse } = require('../dist');
   const parsed = new Map();
@@ -26,7 +27,7 @@ module.exports = function startScreenBuildDiagnostics(sources, entry, resolvedFu
       case 'declare': return statement.initial ? [statement.initial] : [];
       case 'set': return [...targetExpressions(statement.target), statement.value].filter(Boolean);
       case 'unset': return targetExpressions(statement.target);
-      case 'command': return statement.args || [];
+      case 'command': return statement.name === 'screen' ? [{ kind: 'call', name: 'start', args: [] }] : statement.args || [];
       case 'return': return statement.value ? [statement.value] : [];
       case 'if': return [statement.condition?.expression || statement.condition].filter(Boolean);
       case 'for': return [statement.start, statement.stop, statement.step].filter(Boolean);
@@ -164,7 +165,7 @@ module.exports = function startScreenBuildDiagnostics(sources, entry, resolvedFu
       return sequenceAlwaysStarts(statement.body, ast, new Set(seen), file);
     // A literal-true loop cannot fall through unless a return exits its
     // function. Treat it as an unconditional start only when every return path
-    // from the loop body has already called start().
+    // from the loop body has already called screen title.
     if (statement.kind === 'while' && knownBoolean(statement.condition) === true)
       return sequenceAlwaysStarts(statement.body, ast, new Set(seen), file);
     if (statement.kind === 'if') {
@@ -231,7 +232,7 @@ module.exports = function startScreenBuildDiagnostics(sources, entry, resolvedFu
       if (expressionsFor(statement).some(expression => expressionAlwaysStarts(expression, ast, new Set(seen), file))
         || statementAlwaysStarts(statement, ast, seen, file)) return true;
       // A return path exits the function before later statements can call
-      // start(). Do not let a later call make that earlier path look covered.
+      // screen title. Do not let a later call make that earlier path look covered.
       if (containsReturn(statement)) return false;
     }
     return false;
@@ -281,6 +282,8 @@ module.exports = function startScreenBuildDiagnostics(sources, entry, resolvedFu
         states = next; continue;
       }
       if (['for', 'forEach', 'while', 'parallel'].includes(statement.kind)) {
+        if (statement.kind === 'while' && knownBoolean(statement.condition) === false) continue;
+        if (statement.kind === 'for' && !forRangeMayIterate(statement)) continue;
         const alwaysLoops = statement.kind === 'while' && statement.condition?.expression?.kind === 'literal' && statement.condition.expression.value === true;
         const maySkip = !alwaysLoops && !guaranteedForIteration(statement);
         const next = maySkip ? new Set(states) : new Set();
@@ -294,10 +297,11 @@ module.exports = function startScreenBuildDiagnostics(sources, entry, resolvedFu
     }
     return { ends: states, transitions };
   };
-  const resolveTarget = rawValue => {
+  const resolveTarget = (rawValue, fromFile) => {
     const raw = String(rawValue || '').replaceAll('\\', '/');
     const external = /\.(?:tds|txt)$/i.test(raw);
-    const file = external ? [...parsed.keys()].find(item => normalize(item) === normalize(raw)) : sceneFilesByName.get(raw);
+    const localScene = parsed.get(fromFile)?.scenes.some(scene => scene.name === raw);
+    const file = external ? [...parsed.keys()].find(item => normalize(item) === normalize(raw)) : localScene ? fromFile : sceneFilesByName.get(raw);
     const scene = external ? firstSceneByFile.get(normalize(raw)) : raw;
     return file && scene ? { file, scene } : null;
   };
@@ -307,7 +311,7 @@ module.exports = function startScreenBuildDiagnostics(sources, entry, resolvedFu
   const reportedScenes = new Set();
   const startup = analyze(entryAst.globals, entryAst, false, entry);
   const pending = startup.transitions.map(transition => {
-    const target = resolveTarget(transition.target);
+    const target = resolveTarget(transition.target, entry);
     return target && { ...target, started: transition.started };
   }).filter(Boolean);
   if (startup.ends.size) for (const started of startup.ends) pending.push({ file: entry, scene: entryAst.scenes[0].name, started });
@@ -320,19 +324,19 @@ module.exports = function startScreenBuildDiagnostics(sources, entry, resolvedFu
     const scene = ast?.scenes.find(item => item.name === current.scene);
     if (!scene) continue;
     const result = analyze(scene.body, ast, current.started, current.file);
-    if (result.ends.has(false)) {
+    if (result.ends.size) {
       const sceneKey = `${normalize(current.file)}#${current.scene}`;
       if (!reportedScenes.has(sceneKey)) {
         reportedScenes.add(sceneKey);
         diagnostics.push({
-          code: 'start-screen-not-returned', severity: 'warning', buildBlocking: true,
-          message: '到達可能なSceneに、gotoまたはstart()を実行せずに末尾へ進む経路があります。画面遷移を追加してください。',
+          code: 'scene-missing-transition', severity: 'error', buildBlocking: true,
+          message: 'Sceneの末尾へ到達する経路があります。すべての分岐にgotoで遷移先を指定してください。screen titleは画面を閉じた後に実行を再開するため、遷移の代わりにはなりません。',
           file: current.file, line: scene.endLine || scene.line || 1, column: 1,
         });
       }
     }
     for (const transition of result.transitions) {
-      const target = resolveTarget(transition.target);
+      const target = resolveTarget(transition.target, current.file);
       if (target) pending.push({ ...target, started: transition.started });
     }
   }

@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "screen": {
+    "width": 1280,
+    "height": 720,
+    "backdrop": {
+      "bottomFog": {
+        "enabled": false,
+        "color": [
+          12,
+          15,
+          18,
+          255
+        ],
+        "height": 220
+      }
+    }
+  },
+  "dialog": {
+    "image": "ui/dialogue-panel-romance.png",
+    "opacity": 1,
+    "x": 54,
+    "y": 520,
+    "width": 1172,
+    "height": 170,
+    "message": {
+      "x": 60,
+      "y": 55,
+      "width": 1088,
+      "height": 105,
+      "size": 23,
+      "color": [
+        72,
+        51,
+        68,
+        255
+      ]
+    },
+    "nameplate": {
+      "x": 18,
+      "y": 8,
+      "width": 300,
+      "height": 43,
+      "image": "ui/speaker-plate-romance.png",
+      "text": {
+        "x": 0,
+        "y": 0,
+        "width": 300,
+        "height": 43,
+        "size": 21,
+        "color": [
+          121,
+          63,
+          93,
+          255
+        ]
+      }
+    }
+  },
+  "choices": {
+    "x": 290,
+    "y": 190,
+    "width": 700,
+    "height": 330,
+    "itemHeight": 54,
+    "gap": 12,
+    "image": "ui/choice-folio.png",
+    "activeImage": "ui/choice-folio-active.png",
+    "text": {
+      "x": 24,
+      "y": 0,
+      "width": 652,
+      "height": 54,
+      "size": 20,
+      "color": [
+        72,
+        51,
+        68,
+        255
+      ]
+    }
+  },
+  "audio": {
+    "bgm": 1,
+    "se": 1,
+    "voice": 0.5
+  },
+  "layers": {
+    "background": 0,
+    "video": 1,
+    "character": 2,
+    "image": 3,
+    "fog": 4,
+    "dialogue": 5,
+    "controls": 6,
+    "menu": 7
+  },
+  "font": "shippori-mincho"
+}

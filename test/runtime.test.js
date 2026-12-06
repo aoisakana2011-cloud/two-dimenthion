@@ -76,13 +76,13 @@ test('optimizer retains code after a range loop that may execute zero times', ()
 });
 
 test('resuming at a scene skips a top-level start call but preserves later scene start calls', async () => {
-  const source = 'start()\nscene main {\n  say narrator "resume target"\n  start()\n  say narrator "after resumed start"\n}';
+  const source = 'screen title\nscene main {\n  say narrator "resume target"\n  screen title\n  say narrator "after resumed start"\n}';
   const script = parse(source);
   const compiled = compile(script);
   const starts = [], dialogue = [];
   const resumed = new Runtime({ start: async () => starts.push('screen'), command: async (name, args) => { if (name === 'say') dialogue.push(args[1]); } });
   await resumed.run(compiled, { scene: 'main', line: script.scenes[0].body[0].line });
-  assert.deepEqual(starts, ['screen'], 'only the explicit start() reached after the restored scene position is shown');
+  assert.deepEqual(starts, ['screen'], 'only the explicit screen title reached after the restored scene position is shown');
   assert.deepEqual(dialogue, ['resume target', 'after resumed start']);
 
   const normalStarts = [];
@@ -104,7 +104,7 @@ test('dynamic --layer values compile and are range checked when the command exec
 
 test('resuming at a scene suppresses start reached indirectly during global initialization', async () => {
   const source = `fn initialize() -> bool {
-  start()
+  screen title
   return true
 }
 global bool initialized = initialize()
@@ -124,7 +124,7 @@ scene main {
 });
 
 test('initial screen opens after globals have been initialized', async () => {
-  const source = 'global int ready = 7\nstart()\nscene main { say narrator str(ready) }';
+  const source = 'global int ready = 7\nscreen title\nscene main { say narrator str(ready) }';
   let readyAtScreenOpen;
   const runtime = new Runtime({
     start: async activeRuntime => { readyAtScreenOpen = activeRuntime.globals.ready; },
@@ -140,7 +140,7 @@ test('start inside a called function suspends before the caller continues', asyn
     start: async () => events.push('screen'),
     command: async (name, args) => { if (name === 'say') events.push(args[1]); },
   });
-  await rt.run(program('fn title() -> str { start()\nreturn "Title" }\nscene main { say narrator title() }'));
+  await rt.run(program('fn title() -> str { screen title\nreturn "Title" }\nscene main { say narrator title() }'));
   assert.deepEqual(events, ['screen', 'Title']);
 });
 

@@ -12,7 +12,7 @@ const union = (left, right) => left === null || right === null ? null : domain([
 const single = (value) => [value];
 const copy = (state) => new Map(state);
 const { isPureBuiltin, isNonMutatingBuiltin } = require('../dist/language/builtins');
-// Debug startup suppresses start() while initializing globals. Screen/display
+// Debug startup suppresses screen title while initializing globals. Screen/display
 // effects and runtime-state reads do not write TDS variable bindings.
 const preservesBindings = name => name === 'start' || isNonMutatingBuiltin(name);
 const get = (state, name) => state.has(name) ? state.get(name) : null;

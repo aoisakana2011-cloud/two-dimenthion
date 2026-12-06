@@ -119,7 +119,7 @@ async function pack(input, output, roots = {}) {
     if (startDiagnostics.length) {
       const diagnostic = startDiagnostics[0];
       const location = `${diagnostic.file || entry}:${diagnostic.line || 1}:${diagnostic.column || 1}`;
-      throw new Error(`警告: ${location} [${diagnostic.code || 'build-warning'}] ${diagnostic.message}`);
+      throw new Error(`${diagnostic.severity === 'error' ? 'エラー' : '警告'}: ${location} [${diagnostic.code || 'build-warning'}] ${diagnostic.message}`);
     }
   }
   while (pending.length) {
@@ -233,17 +233,30 @@ async function pack(input, output, roots = {}) {
     await assertOutputFile(target);
     if (path.resolve(source) !== target) await fs.copyFile(source, target);
   }
-  const nativeUi = layout?.settings.native_ui_theme ? { native_ui_theme: layout.legacySettings ? layout.settings.native_ui_theme : 'ui/player-ui.json' } : {};
+  const nativeUi = layout ? { native_ui_theme: layout.settings.native_ui_theme && layout.legacySettings ? layout.settings.native_ui_theme : 'ui/player-ui.json' } : {};
   if (nativeUi.native_ui_theme) {
-    const sourceThemePath = layout.legacySettings ? layout.settings.native_ui_theme : layout.settings.native_ui_theme;
-    const themeSource = await inside(layout.legacySettings ? assetsRoot : layout.settingsRoot, sourceThemePath);
-    protectedSources.add(themeSource);
-    await rejectSourceOverwrite();
+    const themeSource = layout.settings.native_ui_theme ? await inside(layout.legacySettings ? assetsRoot : layout.settingsRoot, layout.settings.native_ui_theme) : null;
+    if (themeSource) { protectedSources.add(themeSource); await rejectSourceOverwrite(); }
     const themeTarget = path.resolve(path.dirname(destination), 'asset', nativeUi.native_ui_theme);
     await ensureOutputDirectory(path.dirname(themeTarget));
     await assertOutputFile(themeTarget);
-    if (path.resolve(themeSource) !== themeTarget) await fs.copyFile(themeSource, themeTarget);
-    const theme = JSON.parse(await fs.readFile(themeSource, 'utf8'));
+    const theme = themeSource ? JSON.parse(await fs.readFile(themeSource, 'utf8')) : structuredClone(require('../shared/player-ui-defaults').DEFAULT_PLAYER_UI_THEME);
+    const { fonts } = require('../shared/font-catalog');
+    const usedFonts = [theme.font, theme.dialog?.message?.font, theme.dialog?.nameplate?.text?.font, theme.choices?.text?.font].filter(Boolean);
+    for (const id of usedFonts) if (!fonts.some(font => font.id === id)) throw Error(`Unknown player font: ${id}`);
+    const selectedFonts = fonts.filter(font => usedFonts.includes(font.id));
+    if (selectedFonts.length) {
+      const fontTarget = path.resolve(path.dirname(destination), 'asset', 'fonts');
+      await ensureOutputDirectory(fontTarget);
+      for (const font of selectedFonts) for (const name of [font.file, font.license]) {
+        const target = path.join(fontTarget, name); await assertOutputFile(target);
+        await fs.copyFile(path.resolve(__dirname, '../shared/fonts', name), target);
+      }
+      const manifest = path.join(fontTarget, 'catalog.json'); await assertOutputFile(manifest);
+      await fs.writeFile(manifest, JSON.stringify(selectedFonts));
+    }
+    if (!themeSource) await fs.writeFile(themeTarget, JSON.stringify(theme, null, 2) + '\n', 'utf8');
+    else if (path.resolve(themeSource) !== themeTarget) await fs.copyFile(themeSource, themeTarget);
     if (theme.version !== 1) throw Error('未対応のNative UIテーマバージョンです');
     const themeDirectory = path.posix.dirname(nativeUi.native_ui_theme.replaceAll('\\', '/'));
     const themedImagePath = (imageName, directory = themeDirectory) => {

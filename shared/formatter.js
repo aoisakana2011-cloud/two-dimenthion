@@ -92,8 +92,9 @@
 
   function formatTokens(line) {
     const tokens = lex(line);
-    const includeAs = tokens[0]?.kind === 'word' && tokens[0].value === 'include'
-      ? tokens.findIndex((token, index) => index > 1 && token.kind === 'word' && token.value === 'as')
+    const isInclude = tokens[0]?.kind === 'word' && tokens[0].value === 'include';
+    const includeAs = isInclude
+      ? tokens.findIndex((token, index) => index > 1 && token.kind === 'word' && token.value === 'as' && token.start > tokens[index - 1].end)
       : -1;
     const unary = tokens.map((token, index) => {
       const previousIndex = realTokenIndex(tokens, index);
@@ -127,7 +128,7 @@
       if (previous?.value === '{') spaced = token.value !== '}';
       if (token.value === '{') spaced = index > 0 && !['(', '[', '{'].includes(previous?.value);
       if (previous?.value === ',' || previous?.value === ':') spaced = true;
-      if (includeAs > 1 && index > 1 && index < includeAs) spaced = false;
+      if (isInclude && index > 1 && (includeAs < 0 || index < includeAs) && tokens[1]?.kind !== 'string') spaced = false;
       if (markerJoinsToken) spaced = false;
       result += `${spaced && result && !result.endsWith(' ') ? ' ' : ''}${token.value}`;
     }

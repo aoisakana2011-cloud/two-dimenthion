@@ -1,0 +1,19 @@
+{
+  "native": {
+    "choices": [
+      "助けてくれてありがとう",
+      "まずは状況を確かめる"
+    ],
+    "opacity": "1.000000",
+    "sharedPlayerUi": true,
+    "speaker": "",
+    "text": "最初に、彼女へ何と返す？"
+  },
+  "difference": {
+    "sizeMismatch": false,
+    "changedFraction": 0.013276909722222223
+  },
+  "file": "main.tds",
+  "line": 55,
+  "frame": "25"
+}

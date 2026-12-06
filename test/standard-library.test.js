@@ -11,6 +11,55 @@ const { projectLayout, seedEmptyProject } = require('../tools/project-layout');
 const { compileProject, resolveProjectScript, isStandardLibraryInclude, listStandardLibrary, readStandardLibraryFile } = require('../tools/project');
 const { pack } = require('../tools/pack');
 const { analyzeScript } = require('../dist/checker/analyzer');
+const { format } = require('../shared/formatter');
+
+test('std wildcard and optional aliases execute in Browser and packaged Native', async (t) => {
+  const projectRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'novel-include-shorthand-'));
+  t.after(() => fs.rm(projectRoot, { recursive: true, force: true }));
+  const layout = seedEmptyProject(projectRoot);
+  await fs.mkdir(path.join(layout.scenesRoot, 'chapter'), { recursive: true });
+  await fs.writeFile(path.join(layout.scenesRoot, 'types.tds'), 'struct Record { value: int }\nfn answer() -> int { return 7 }\n');
+  await fs.writeFile(path.join(layout.scenesRoot, 'chapter', 'helper.tds'), 'include types.tds\nfn answer() -> int { Record item = { "value": types.answer() }\nreturn item.value }\n');
+  const source = `include std *
+include chapter/helper.tds
+float number = math.sqrt(9.0)
+str words = text.join_words(text.split_words("a  b"), "|")
+int found = collections.index_of_str(text.split_words("a b"), "b")
+float position = walk.walk_x(100.0, 0.5)
+float hop = effects.hop(10.0, 0.5)
+int answer = helper.answer()
+scene main { wait 1 }
+`;
+  const formatted = format(source);
+  assert.match(formatted, /^include std\*$/m);
+  assert.match(formatted, /^include chapter\/helper\.tds$/m);
+  const program = await compileProject(source, layout.assetsRoot, layout.scenesRoot, new Map(), new Map(), 'main.tds');
+  const runtime = new Runtime({ command: async () => {} });
+  await runtime.run(program);
+  const expected = { number: 3, words: 'a|b', found: 1, position: 50, hop: -10, answer: 7 };
+  for (const [name, value] of Object.entries(expected)) {
+    const actual = runtime.get(name);
+    assert.equal(typeof actual === 'bigint' ? Number(actual) : actual, value, name);
+  }
+  for (const statement of ['include std/math.tds', 'include "std/math.tds"', 'include std/math.tds as numeric']) {
+    const namespace = statement.endsWith('numeric') ? 'numeric' : 'math';
+    const single = await compileProject(`${statement}\nfloat value = ${namespace}.sqrt(16.0)\nscene main { wait 1 }`, layout.assetsRoot, layout.scenesRoot);
+    const singleRuntime = new Runtime({ command: async () => {} });
+    await singleRuntime.run(single);
+    assert.equal(singleRuntime.get('value'), 4);
+  }
+  await assert.rejects(resolveProjectScript('include std*\ninclude std/math.tds', layout.scenesRoot), /include alias 'math'/);
+  await assert.rejects(resolveProjectScript('include std*\ninclude std*', layout.scenesRoot), /include alias/);
+  await assert.rejects(resolveProjectScript('include std/*.tds', layout.scenesRoot), /std\*/);
+  await fs.writeFile(path.join(layout.scenesRoot, 'main.tds'), source, 'utf8');
+  const packageFile = path.join(layout.buildRoot, 'shorthand.nsp.json');
+  await pack(path.join(layout.scenesRoot, 'main.tds'), packageFile, { projectRoot });
+  const native = process.env.NOVEL_NATIVE_EXE || path.resolve(__dirname, '../native/build/Release/novel_player.exe');
+  const result = spawnSync(native, [packageFile, '--headless'], { encoding: 'utf8', timeout: 15000 });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  const globals = JSON.parse(result.stdout).globals;
+  for (const [name, value] of Object.entries(expected)) assert.equal(globals[name], value, `Native ${name}`);
+});
 
 test('standard-library guide covers every exported TDS function and typed effect signature', async () => {
   const guide = await fs.readFile(path.join(__dirname, '../std/README.md'), 'utf8');

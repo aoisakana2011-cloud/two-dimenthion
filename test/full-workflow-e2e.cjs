@@ -106,9 +106,9 @@ async function stopServer(child) {
 
     const welcomePage = await context.newPage();
     await welcomePage.goto(`${server.base}/?welcome=1`);
-    await welcomePage.locator('#editor').waitFor();
-    assert.equal(await welcomePage.locator('#project-picker').count(), 0, 'startup uses the ordinary editor, not a custom folder screen');
-    assert.equal(await welcomePage.locator('.app-shell').evaluate((element) => getComputedStyle(element).visibility), 'visible');
+    await welcomePage.locator('#start-open').waitFor();
+    await welcomePage.locator('.recent-project').first().waitFor();
+    assert.equal(await welcomePage.locator('#start-new').isVisible(), true, 'startup offers project creation and recent projects');
     await welcomePage.close();
 
     const desktopWelcomePage = await context.newPage();
@@ -133,7 +133,7 @@ async function stopServer(child) {
     desktopWelcomePage.on('framenavigated', (frame) => {
       if (frame === desktopWelcomePage.mainFrame()) mainFrameNavigations += 1;
     });
-    await desktopWelcomePage.goto(`${server.base}/?desktop=1`);
+    await desktopWelcomePage.goto(`${server.base}/index.html?desktop=1`);
     await desktopWelcomePage.waitForLoadState('domcontentloaded');
     assert.equal(await desktopWelcomePage.locator('.app-shell').evaluate((element) => getComputedStyle(element).visibility), 'visible');
     assert.equal(await desktopWelcomePage.locator('#project-welcome-banner').count(), 0, 'no startup banner is present');
@@ -260,10 +260,10 @@ async function stopServer(child) {
       '}',
       '',
     ].join('\n');
-    const chapterSource = 'scene chapter {\n  say narrator "Chapter reached"\n  start()\n}\n';
+    const chapterSource = 'scene chapter {\n  say narrator "Chapter reached"\n  screen title\n  goto chapter\n}\n';
     const editor = editorPage.locator('#editor');
     await editor.fill(unformattedSource);
-    await editorPage.waitForFunction(() => document.querySelector('#status')?.textContent.includes('Validation complete: Error 0 / Warning 0 / Info 0')).catch(async (error) => {
+    await editorPage.waitForFunction(() => document.querySelector('#status')?.textContent === '検証完了').catch(async (error) => {
       const state = await editorPage.evaluate(() => ({ status: document.querySelector('#status')?.textContent, result: document.querySelector('#result')?.textContent }));
       throw Error(`live validation did not settle: ${JSON.stringify(state)} (${error.message})`);
     });
@@ -281,7 +281,7 @@ async function stopServer(child) {
     assert.equal(flowData.nodes.find((node) => node.id === 'common.tds')?.reachable, true);
     const flowPage = await context.newPage();
     flowPage.setDefaultTimeout(12_000);
-    await flowPage.goto(`${server.base}/flow.html`);
+    await flowPage.goto(`${server.base}/flow.html?embedded=1`);
     await flowPage.locator('#flow-search').waitFor();
     await flowPage.locator('.flow-node').first().waitFor();
     assert.equal(await flowPage.locator('.include-edge').count(), 0, 'dependency links are hidden by default to keep story flow readable');
@@ -306,8 +306,8 @@ async function stopServer(child) {
     assert.equal(savedChapter, chapterSource);
     await editorPage.locator('.scene-file[data-path="senario/main.tds"] .scene-file-open').click();
     await editorPage.waitForFunction(() => document.querySelector('#scene-name')?.value === 'main.tds');
-    await fs.writeFile(path.join(projectRoot, 'senario', 'chapter.tds'), 'scene chapter{say narrator "Chapter reached"\nstart()}\n', 'utf8');
-    const directFormattedChapter = await editorPage.evaluate(() => window.novelEditorApi.format('scene chapter{say narrator "Chapter reached"\nstart()}\n'));
+    await fs.writeFile(path.join(projectRoot, 'senario', 'chapter.tds'), 'scene chapter{say narrator "Chapter reached"\nscreen title\ngoto chapter}\n', 'utf8');
+    const directFormattedChapter = await editorPage.evaluate(() => window.novelEditorApi.format('scene chapter{say narrator "Chapter reached"\nscreen title\ngoto chapter}\n'));
     assert.equal(directFormattedChapter, chapterSource, 'formatter API must canonicalize an unformatted closed scene');
     await editorPage.locator('[data-menu="edit"]').click();
     await editorPage.locator('[data-menu-action="format-project"]').click();
@@ -349,12 +349,19 @@ async function stopServer(child) {
     await editorPage.locator('[data-menu-action="build"]').click();
     const blockedBuild = await (await blockedBuildResponse).json();
     assert.equal(blockedBuild.ok, false, JSON.stringify(blockedBuild));
-    assert.ok(blockedBuild.diagnostics.some(item => item.code === 'start-screen-not-returned' && item.file === 'chapter.tds'));
-    await editorPage.locator('#build-warning-toast').waitFor({ state: 'visible' });
-    assert.match(await editorPage.locator('#build-warning-toast').textContent(), /chapter\.tds/);
-    assert.match(await editorPage.locator('#build-warning-toast').textContent(), /gotoまたはstart\(\)/);
+    assert.ok(blockedBuild.diagnostics.some(item => item.code === 'scene-missing-transition' && item.file === 'chapter.tds'));
+    assert.ok(blockedBuild.diagnostics.some(item => item.severity === 'error' && item.code === 'scene-missing-transition'));
+    await editorPage.locator('#result').getByText(/goto/).first().waitFor();
 
-    await fs.writeFile(path.join(projectRoot, 'senario', 'chapter.tds'), 'scene chapter{say narrator "Compile boundary"\nstart()}\n', 'utf8');
+    await fs.writeFile(path.join(projectRoot, 'senario', 'chapter.tds'), 'scene chapter {\nscreen title\n}\n', 'utf8');
+    await editorPage.locator('[data-menu="run"]').click();
+    const screenOnlyResponse = editorPage.waitForResponse(response => response.url().includes('/api/project-build'));
+    await editorPage.locator('[data-menu-action="build"]').click();
+    const screenOnlyBuild = await (await screenOnlyResponse).json();
+    assert.equal(screenOnlyBuild.ok, false, 'showing a screen without a following transition must not build');
+    assert.ok(screenOnlyBuild.diagnostics.some(item => item.code === 'scene-missing-transition' && item.severity === 'error' && item.file === 'chapter.tds'));
+
+    await fs.writeFile(path.join(projectRoot, 'senario', 'chapter.tds'), 'scene chapter{say narrator "Compile boundary"\nscreen title\ngoto chapter}\n', 'utf8');
     await editorPage.locator('[data-menu="run"]').click();
     const successfulBuildResponse = editorPage.waitForResponse(response => response.url().includes('/api/project-build'));
     await editorPage.locator('[data-menu-action="build"]').click();
@@ -366,7 +373,7 @@ async function stopServer(child) {
     });
     await editorPage.locator('#build-warning-toast').waitFor({ state: 'detached' });
     const compileFormattedChapter = await editorPage.evaluate(async () => (await (await fetch('/api/scene?name=chapter.tds', { cache: 'no-store' })).json()).source);
-    assert.equal(compileFormattedChapter, 'scene chapter {\n  say narrator "Compile boundary"\n  start()\n}\n', 'compile must persist project-wide formatting');
+    assert.equal(compileFormattedChapter, 'scene chapter {\n  say narrator "Compile boundary"\n  screen title\n  goto chapter\n}\n', 'compile must persist project-wide formatting');
     const packageFile = path.join(projectRoot, '.novel', 'build', 'main.nsp.json');
     const packageData = JSON.parse(await fs.readFile(packageFile, 'utf8'));
     assert.equal(packageData.program.scenes[0].name, 'main');

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#65c8f2"/>
+      <stop offset=".62" stop-color="#b6e9f4"/>
+      <stop offset="1" stop-color="#fff0ca"/>
+    </linearGradient>
+    <radialGradient id="sun">
+      <stop stop-color="#fffef0" stop-opacity=".96"/>
+      <stop offset=".38" stop-color="#fff6c8" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#fff1d2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#45c5d6"/>
+      <stop offset=".46" stop-color="#29a9c7"/>
+      <stop offset="1" stop-color="#1685b3"/>
+    </linearGradient>
+    <linearGradient id="sand" x2="0" y2="1">
+      <stop stop-color="#f8dca6"/>
+      <stop offset="1" stop-color="#eebd83"/>
+    </linearGradient>
+    <pattern id="sand-grain" width="34" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="8" r="1.2" fill="#fff4d4" opacity=".52"/>
+      <circle cx="23" cy="19" r="1" fill="#cb956e" opacity=".34"/>
+      <circle cx="31" cy="3" r=".8" fill="#fff8e9" opacity=".5"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="720" fill="url(#sky)"/>
+  <circle cx="1018" cy="130" r="210" fill="url(#sun)"/>
+  <circle cx="1018" cy="130" r="47" fill="#fffce9" opacity=".92"/>
+  <path d="M0 302 Q110 287 220 301 T440 295 T660 304 T880 296 T1100 302 T1280 294 V383 H0Z" fill="#70c7ba" opacity=".68"/>
+  <path d="M0 329 Q140 304 280 326 Q420 346 560 321 Q710 293 860 325 Q1020 351 1140 319 Q1210 302 1280 317 V390 H0Z" fill="#50aeb0" opacity=".8"/>
+  <path d="M0 355 Q188 338 358 352 Q525 369 704 347 Q890 326 1055 350 Q1175 367 1280 342 V398 H0Z" fill="#438f9d" opacity=".72"/>
+  <g fill="#fffef5" opacity=".76">
+    <path d="M128 145c7-21 27-32 48-25 12-29 57-30 72 0 27-8 49 8 51 31H128c-10-1-12-3-12-3 0-2 4-3 12-3z"/>
+    <path d="M620 210c8-20 27-29 47-22 13-27 53-27 68 0 23-7 45 7 47 28H620c-8 0-11-2-11-3 0-1 4-3 11-3z"/>
+    <path d="M101 245c5-12 17-17 30-13 8-17 34-17 43 0 15-4 28 5 29 18h-99c-5 0-7-1-7-2 0-1 2-2 4-3z"/>
+    <path d="M885 76c6-15 20-22 35-17 9-21 42-21 53 0 18-5 35 6 36 22H885c-7 0-9-2-9-3s3-2 9-2z"/>
+  </g>
+  <g fill="none" stroke="#fff" stroke-linecap="round">
+    <path d="M-20 395 Q120 382 270 394 T570 394 T870 390 T1180 393 T1320 387" stroke-width="4" opacity=".6"/>
+    <path d="M-10 425 Q120 413 250 424 T520 422 T790 420 T1060 422 T1300 416" stroke-width="3" opacity=".48"/>
+    <path d="M0 460 Q145 447 288 460 T570 458 T850 453 T1135 458 T1290 451" stroke-width="3" opacity=".38"/>
+    <path d="M110 483 Q210 476 315 484 M505 492 Q610 482 720 490 M910 478 Q1010 469 1115 478" stroke-width="2" opacity=".42"/>
+  </g>
+  <path d="M0 501 Q138 489 278 503 Q427 517 578 501 Q740 483 886 502 Q1038 521 1168 498 Q1232 487 1280 494 V720 H0Z" fill="url(#sand)"/>
+  <path d="M0 501 Q138 489 278 503 Q427 517 578 501 Q740 483 886 502 Q1038 521 1168 498 Q1232 487 1280 494" fill="none" stroke="#fff8e8" stroke-width="13" opacity=".94"/>
+  <path d="M0 501 Q138 489 278 503 Q427 517 578 501 Q740 483 886 502 Q1038 521 1168 498 Q1232 487 1280 494 V720 H0Z" fill="url(#sand-grain)" opacity=".8"/>
+  <g fill="none" stroke="#e9b983" stroke-linecap="round" opacity=".52">
+    <path d="M77 570q55-8 112 0m-26 46q90-9 169 1m-190 51q66-6 131 0m433-89q54-6 108 1m-75 60q92-8 188 2m230-46q60-8 120 0" stroke-width="3"/>
+  </g>
+  <g fill="#fffef4" opacity=".72">
+    <path d="M402 203q15-14 30 0-15 13-30 0zm12-12q12 11 0 24-12-13 0-24z"/>
+    <path d="M1130 262q13-12 27 0-14 12-27 0zm11-11q11 11 0 22-11-11 0-22z"/>
+    <path d="M757 127q11-10 22 0-11 10-22 0zm9-9q9 9 0 18-9-9 0-18z"/>
+  </g>
+  <g fill="none" stroke="#fffaf0" stroke-width="3" stroke-linecap="round" opacity=".68">
+    <path d="M520 179q13-10 26 0m-10 0q13-10 26 0"/>
+    <path d="M1138 190q12-9 24 0m-9 0q12-9 24 0"/>
+  </g>
+</svg>

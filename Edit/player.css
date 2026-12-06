@@ -40,6 +40,7 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#111;color:
 .game-screen-description{position:absolute;max-width:calc(90% - 64px);color:#f0eee8;line-height:1.8;white-space:pre-wrap;text-shadow:0 1px 5px #000;pointer-events:none}
 .game-screen-button{position:absolute;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:4px 12px;border:1px solid #c8d6de88;border-radius:2px;color:#fff;background-color:#111820bd;background-position:center;background-size:100% 100%;font:500 22px/1.2 "Yu Gothic UI",Meiryo,sans-serif;text-shadow:0 1px 4px #000;cursor:pointer}
 .game-screen-button:hover,.game-screen-button:focus-visible{border-color:#fff;background-color:#263b4cdd;outline:1px solid #fff;outline-offset:1px}
+.game-screen-image-button,.game-screen-image-button:hover,.game-screen-image-button:focus-visible{padding:0;border:0;border-radius:0;background-color:transparent;outline:0;text-shadow:none}
 .game-save-slots{position:absolute;display:flex;flex-direction:column;overflow:auto;padding:2px;}
 .game-save-slot{flex:none;overflow:hidden;padding:4px 10px;border:1px solid #77818a;color:#ecece9;background-color:#171c20dd;background-position:center;background-size:100% 100%;font:500 15px/1.25 "Yu Gothic UI",Meiryo,sans-serif;text-align:left;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .game-save-slot:hover,.game-save-slot:focus-visible{border-color:#d4e6ec;background-color:#253845;outline:1px solid #d4e6ec}
@@ -48,3 +49,34 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#111;color:
 .game-screen-error{position:absolute;left:5%;right:5%;bottom:5%;padding:10px 14px;background:#301c1cdd;color:#ffdede;font-size:18px}
 .player-toast{position:absolute;z-index:110;left:50%;bottom:5%;transform:translateX(-50%);max-width:90%;padding:10px 16px;border:1px solid #7d9ba7;background:#101a20ed;color:#e6eef1;font-size:16px;pointer-events:none;text-align:center}
 .player-toast-error{border-color:#d57a7a;background:#301c1ced;color:#ffdede}
+/* Dialogue annotations apply equally to speech, narration and history. */
+#text,.history-text{line-height:1.9}
+#text ruby,.history-text ruby{ruby-position:over}
+#text rt,.history-text rt{font-size:.5em;line-height:1}
+#text .dialogue-ruby-left,.history-text .dialogue-ruby-left{ruby-position:under}
+.dialogue-bold{font-weight:700}.dialogue-italic{font-style:italic}
+.dialogue-sup{vertical-align:super;font-size:.7em}.dialogue-sub{vertical-align:sub;font-size:.7em}
+.dialogue-box{outline:1px solid currentColor}.dialogue-horizontal{writing-mode:horizontal-tb}
+.dialogue-size-up-1{font-size:1.2em}.dialogue-size-up-2{font-size:1.44em}.dialogue-size-up-3{font-size:1.728em}
+.dialogue-size-down-1{font-size:.833333em}.dialogue-size-down-2{font-size:.694444em}.dialogue-size-down-3{font-size:.578704em}
+[class*="dialogue-dot-"]{text-emphasis-position:over right;font-style:normal}
+.dialogue-dot-0,.dialogue-dot-0-left{text-emphasis-style:filled sesame}
+.dialogue-dot-1,.dialogue-dot-1-left{text-emphasis-style:open sesame}
+.dialogue-dot-2,.dialogue-dot-2-left{text-emphasis-style:filled circle}
+.dialogue-dot-3,.dialogue-dot-3-left{text-emphasis-style:open circle}
+.dialogue-dot-4,.dialogue-dot-4-left{text-emphasis-style:filled triangle}
+.dialogue-dot-5,.dialogue-dot-5-left{text-emphasis-style:open triangle}
+.dialogue-dot-6,.dialogue-dot-6-left{text-emphasis-style:"◎"}
+.dialogue-dot-7,.dialogue-dot-7-left{text-emphasis-style:"◉"}
+.dialogue-dot-8,.dialogue-dot-8-left{text-emphasis-style:"×"}
+[class*="dialogue-dot-"][class$="-left"]{text-emphasis-position:under left}
+[class*="dialogue-line-"]{text-decoration-line:underline;text-underline-offset:.15em}
+[class*="dialogue-line-"][class$="-left"]{text-decoration-line:overline}
+.dialogue-line-0,.dialogue-line-0-left{text-decoration-style:solid}
+.dialogue-line-1,.dialogue-line-1-left{text-decoration-style:double}
+.dialogue-line-2,.dialogue-line-2-left{text-decoration-style:dotted}
+.dialogue-line-3,.dialogue-line-3-left{text-decoration-style:dashed}
+.dialogue-line-4,.dialogue-line-4-left{text-decoration-style:wavy}
+/* Match the standard Windows Native-player font before platform fallbacks. */
+html,body{font-family:Meiryo,"Hiragino Kaku Gothic ProN",sans-serif}
+.player-control-button{font-family:Meiryo,"Hiragino Kaku Gothic ProN",sans-serif;text-shadow:none}

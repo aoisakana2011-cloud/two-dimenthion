@@ -1037,6 +1037,9 @@
         if (node.attrs['aria-label']) host.setAttribute('aria-label', node.attrs['aria-label']);
         if (node.attrs['data-count']) host.dataset.count = node.attrs['data-count'];
         setStyle(host, rendererStyle(node, node.style), localRect, applyCanvasOffset);
+        // Native renders summaries within the authored rectangle. Match that
+        // clipping when the selected checkpoint contains a long paragraph.
+        if (node.attrs['data-role'] === 'selected-slot-summary') host.style.overflow = 'hidden';
         options.roleContent(host, node);
         return host;
       }
@@ -1069,6 +1072,7 @@
       }
       const applyElementStyle = style => {
         setStyle(element, rendererStyle(node, style, slotStateStyle), localRect, applyCanvasOffset);
+        if (node.attrs?.['data-slot-field'] && node.tag !== 'img') element.style.overflow = 'hidden';
         // Native dims unavailable screen actions as a whole; mirror that on
         // the Browser DOM while leaving disabled save-slot information cards
         // legible (their state styling owns their appearance).

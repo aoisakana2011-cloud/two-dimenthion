@@ -57,7 +57,7 @@ async function stopServer(child) {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/scene-graph', route => route.fulfill({ json: graph }));
-    await page.goto(`${server.base}/flow.html`);
+    await page.goto(`${server.base}/flow.html?embedded=1`);
     await page.waitForFunction(() => document.querySelectorAll('.flow-node').length === 12);
     await page.locator('.flow-node[data-file="main.tds"]').click();
     assert.equal(await page.locator('.flow-node.selected').count(), 1);
@@ -97,7 +97,7 @@ async function stopServer(child) {
     await selectedNode.press('F2');
     await page.waitForURL(/\?scene=appendix%2Funused\.tds$/);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`${server.base}/flow.html`);
+    await page.goto(`${server.base}/flow.html?embedded=1`);
     await page.waitForFunction(() => document.querySelectorAll('.flow-node').length === 12);
     await page.locator('.flow-node[data-file="appendix/unused.tds"]').click();
     const openScene = page.locator('#details .flow-open-scene');

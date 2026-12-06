@@ -2,14 +2,16 @@
 
 ## Generated title and settings artwork
 
-- `backgrounds/spring-ensemble-key-visual.jpg`: original image-generated spring school romance ensemble artwork used as the title/settings/save/load background. No existing game characters, title lettering, or logos are embedded; menu text remains editable HTML/CSS.
+- `../bg/title-summer-ayaka-v1.png`: image-generated title background that combines the seaside with Ayaka and the `test` wordmark. It is placed directly as the title screen canvas background.
+- `buttons/title-{start,continue,settings,gallery,extra,about,quit}-v1.png`: complete Japanese image buttons with their visual labels baked into the PNGs; each has a matching `-hover-v1.png` variant. Canvas button IDs keep their actions and accessibility labels in `setting/game-screens.json`.
+- `backgrounds/spring-ensemble-key-visual.jpg`: original image-generated spring school romance ensemble artwork retained for the settings/save/load screens. It is not the `test` title background.
 - `portraits/ayaka-volume.png`: original transparent bust portrait used in the sound configuration panel.
 - `portraits/sister-volume.png`: generated from the existing sister character reference as a matching transparent, upper-body anime portrait for her sound configuration card.
 - `buttons/sakura-menu-plate.png`: image-generated pearl-and-sakura button face used behind independently rendered title-menu labels in both Browser and Native playback.
 - `buttons/sakura-menu-plate-hover.png`: generated, transparent selected-state counterpart. Its brighter ivory/pink highlight is activated by `:hover` and `:focus-visible` without introducing a rectangular CSS backing.
 - `buttons/sakura-menu-plate-hover-v2.png`: generated stronger hover-light variant; its rose/champagne glow is distinguishable at native playback size and used by the current title stylesheet.
 - `logos/spring-late-love-title.png`: first generated transparent Japanese title wordmark (retained as the untrimmed source variant).
-- `logos/spring-late-love-title-v2.png`: cleaned transparent Japanese title wordmark used in the title screen; isolated alpha bounds prevent faint fringe pixels from appearing as stray Native renderer marks. The title remains accessible through its HTML alt text.
+- `logos/spring-late-love-title-v2.png`: cleaned transparent Japanese title wordmark retained as artwork; the `test` screen title is now part of its canvas background image.
 - `icons/{save,load,system,sound,favorite,tips}.png`: six individually generated, alpha-transparent navigation icons shared by the save/load/system/sound headers. The source images were downscaled to 128×128 PNG for compact packaging.
 - `icons/menu-{back,next,auto,skip,log,close,hold}.png`: individually generated, alpha-transparent pause-menu operation icons. Existing save/load/system/favorite/tips assets are reused in the menu so corresponding actions keep the same visual identity.
 

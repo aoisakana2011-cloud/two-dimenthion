@@ -1,0 +1,57 @@
+{
+  "file": "main.tds",
+  "line": 1,
+  "locals": [],
+  "locked": false,
+  "loopScopes": [],
+  "presentation": {
+    "activeMedia": [],
+    "audio": {
+      "volumeOverrides": {},
+      "volumes": {
+        "bgm": 1.0,
+        "se": 1.0,
+        "voice": 0.5
+      }
+    },
+    "background": {
+      "asset": "",
+      "offsetX": 0.0,
+      "offsetY": 0.0
+    },
+    "bgm": null,
+    "camera": {
+      "focusX": 640.0,
+      "focusY": 360.0,
+      "zoom": 1.0
+    },
+    "characters": [],
+    "effect": null,
+    "images": [],
+    "layers": {
+      "background": 0.0,
+      "character": 2.0,
+      "controls": 6.0,
+      "dialogue": 5.0,
+      "fog": 4.0,
+      "image": 3.0,
+      "menu": 7.0,
+      "video": 1.0
+    },
+    "logicalTimeMs": 0,
+    "ui": {
+      "dialogOpacity": 1.0,
+      "dialogVisible": true
+    },
+    "video": null,
+    "visualOnly": null
+  },
+  "readonlyLocals": [],
+  "saveId": "test",
+  "savedAt": 1793979579134,
+  "scene": "main",
+  "speaker": "???",
+  "text": "??????????????????????",
+  "variables": {},
+  "version": 1
+}

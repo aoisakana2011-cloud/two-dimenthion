@@ -18,7 +18,7 @@
   },
   "dialog": {
     "image": "ui/dialogue-panel-romance.png",
-    "opacity": 0.88,
+    "opacity": 1,
     "x": 54,
     "y": 520,
     "width": 1172,
@@ -30,11 +30,12 @@
       "height": 105,
       "size": 23,
       "color": [
-        54,
-        48,
-        48,
+        72,
+        51,
+        68,
         255
-      ]
+      ],
+      "font": ""
     },
     "nameplate": {
       "x": 18,
@@ -49,35 +50,37 @@
         "height": 43,
         "size": 21,
         "color": [
-          61,
-          49,
-          51,
+          121,
+          63,
+          93,
           255
-        ]
+        ],
+        "font": ""
       }
     }
   },
   "choices": {
-    "x": 290,
-    "y": 190,
+    "x": 242,
+    "y": 193,
     "width": 700,
     "height": 330,
     "itemHeight": 54,
     "gap": 12,
-    "image": "",
-    "activeImage": "",
+    "image": "ui/choice-folio.png",
+    "activeImage": "ui/choice-folio-active.png",
     "text": {
-      "x": 24,
-      "y": 0,
-      "width": 652,
-      "height": 54,
+      "x": 25,
+      "y": 18,
+      "width": 658,
+      "height": 36,
       "size": 20,
       "color": [
-        244,
-        245,
-        242,
+        72,
+        51,
+        68,
         255
-      ]
+      ],
+      "font": ""
     }
   },
   "audio": {
@@ -94,5 +97,6 @@
     "dialogue": 5,
     "controls": 6,
     "menu": 7
-  }
+  },
+  "font": "shippori-mincho"
 }

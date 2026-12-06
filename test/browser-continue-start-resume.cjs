@@ -16,7 +16,7 @@ const { seedEmptyProject } = require('../tools/project-layout');
     const project = seedEmptyProject(path.join(temporary, 'project'));
     await fs.writeFile(path.join(project.scenesRoot, 'main.tds'), [
       'fn initialize() -> int {',
-      '  start()',
+      '  screen title',
       '  return 7',
       '}',
       'global int ready = initialize()',
@@ -80,7 +80,7 @@ const { seedEmptyProject } = require('../tools/project-layout');
     await page.locator('#text').getByText('7').waitFor();
     await page.waitForFunction(() => currentExecution?.scene === 'saved');
     assert.equal(await page.locator('#screen-overlay').isHidden(), true,
-      'resuming beyond the entry scene must suppress the global initializer start() instead of reopening Title');
+      'resuming beyond the entry scene must suppress the global initializer screen title instead of reopening Title');
     assert.deepEqual(errors, []);
     console.log('PASS Browser Continue resumes a non-entry save without reopening the global start screen');
   } finally {

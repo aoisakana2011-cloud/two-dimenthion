@@ -50,7 +50,7 @@
 
 Runtime State APIは実行時host intrinsicであり、pure builtinsとは別物。読み取り値は動的で、Compile APIとして公開されるものではない。定義済みsignature/effectは以下。
 
-`start()` はゼロ引数・戻り値 `none` の予約intrinsicで、関数としての再宣言と式値としての使用はできない。画面を開いて実行を中断するためpure expressionではなく、`isNonMutatingBuiltin` もfalseを返す。一方、シナリオ変数を書かないためglobal write effectとは区別する。Editor BuildとCLI `tools/pack.js` では、entryから到達するgoto経路に対してbuild専用の `start-screen-not-returned` blocking warningを検査する。Editor APIは診断objectのfile/line/column/codeを返し、CLIは同じ情報を `file:line:column [code]` として表示する。exportされた `pack()` APIは部分的なTDS programのコンパイルにも使えるため、このプロジェクト運用規則を強制しない。通常の入力中診断もこのプロジェクト全体規則を適用しない。詳細は[スタート画面の実行フロー](startup-flow.md)。
+`screen title` はタイトル画面を表示するcommandで、括弧・引数・式としての使用はできない。旧 `start()` は移行先を示す構文エラーになる。Compilerは内部screen callへ変換し、画面表示による中断を保持する。シナリオ変数を書かないためglobal write effectとは区別する。Editor BuildとCLI `tools/pack.js` は、entryから到達可能なsceneの末尾へ進む経路を `scene-missing-transition` errorにする。`screen title` は復帰するため、このエラーを免除しない。各分岐の `goto` は遷移として認め、末尾へ到達しないループや呼び出しは対象外とする。Editor APIは診断objectのfile/line/column/codeを返し、CLIは同じ情報を `file:line:column [code]` として表示する。exportされた `pack()` APIは部分的なTDS programのコンパイルにも使えるため、このプロジェクト運用規則を強制しない。通常の入力中診断もこのプロジェクト全体規則を適用しない。詳細は[スタート画面の実行フロー](startup-flow.md)。
 
 | API | 引数 → 戻り値 | 読み取り領域 | 条件推論metadata |
 | --- | --- | --- | --- |

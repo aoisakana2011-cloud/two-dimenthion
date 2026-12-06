@@ -431,6 +431,12 @@ function checkAudioTransition(args: Expr[], variables: Map<string, ValueType>, c
 }
 
 function checkCommand(name: string, args: Expr[], variables: Map<string, ValueType>, ctx: TypeContext, locStr: string): void {
+  if (name === 'screen') {
+    if (args.length !== 1 || args[0].kind !== 'literal' || args[0].value !== 'title') {
+      throw new TypeCheckError(`${locStr}: 画面表示には screen title を指定してください`);
+    }
+    return;
+  }
   const getArgStr = (idx: number): string => {
     const a = args[idx];
     if (a && a.kind === 'literal' && typeof a.value === 'string') return a.value;

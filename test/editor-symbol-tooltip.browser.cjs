@@ -67,12 +67,39 @@ const { seedEmptyProject } = require('../tools/project-layout');
       await contextMenu.getByRole('menuitem', { name: 'Show Symbol Info' }).click();
     };
     const tooltip = page.locator('.variable-tooltip');
+    for (const wildcard of ['std*', 'std *']) {
+      await editor.fill(`include ${wildcard}\nscene main { wait 1 }\n`);
+      await dispatchRightClickToken(1, 'std');
+      await contextMenu.getByRole('menuitem', { name: 'include先を開く' }).click();
+      await tooltip.waitFor({ state: 'visible' });
+      assert.equal(await tooltip.locator('button').count(), 5, 'wildcard include offers every bundled module');
+      await tooltip.getByRole('button', { name: 'std/math.tds', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('#scene-name')?.value === 'std/math.tds');
+      assert.match(await editor.inputValue(), /fn sqrt\(/);
+      assert.equal(await editor.isEditable(), false);
+      await page.locator('#editor-tabs .editor-tab-name').filter({ hasText: 'main.tds' }).click();
+      await page.waitForFunction(() => document.querySelector('#scene-name')?.value === 'main.tds');
+    }
+    for (const [include, target, declaration] of [
+      ['std/math', 'std/math.tds', /fn sqrt\(/],
+      ['std/math.tds', 'std/math.tds', /fn sqrt\(/],
+      ['zhelper', 'zhelper.tds', /fn answer\(/],
+    ]) {
+      await editor.fill(`include ${include}\nscene main { wait 1 }\n`);
+      await dispatchRightClickToken(1, include);
+      await contextMenu.getByRole('menuitem', { name: 'include先を開く' }).click();
+      await page.waitForFunction(name => document.querySelector('#scene-name')?.value === name, target);
+      assert.match(await editor.inputValue(), declaration);
+      await page.locator('#editor-tabs .editor-tab-name').filter({ hasText: 'main.tds' }).click();
+      await page.waitForFunction(() => document.querySelector('#scene-name')?.value === 'main.tds');
+    }
+    await editor.fill(source);
     await dispatchRightClickToken(6, 'scale');
     await contextMenu.waitFor({ state: 'visible' });
     const menuText = await contextMenu.textContent();
     assert.match(menuText, /定義へ移動[\s\S]*Show Symbol Info[\s\S]*貼り付け[\s\S]*すべて選択/);
     assert.doesNotMatch(menuText, /切り取り|コピー/);
-    assert.equal(await contextMenu.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(37, 37, 38)');
+    assert.equal(await contextMenu.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(27, 27, 29)');
     await contextMenu.getByRole('menuitem', { name: 'Show Symbol Info' }).click();
     await tooltip.waitFor({ state: 'visible' });
     assert.match(await tooltip.textContent(), /scale\(point: Vec2, factor: float\) -> float/);

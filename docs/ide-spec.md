@@ -6,7 +6,11 @@
 
 IDEのUIは `Edit/index.html`、`Edit/styles.css`、`Edit/editor.js` で構成される。`Edit/server.js` はNode HTTPサーバーで、プロジェクトの探索、設定/シーンの読み書き、構文解析・型解析・コンパイル、Browser Player起動ページ、Native Player起動を提供する。Electron版は `Edit/electron-main.js` と `Edit/preload.js` がウィンドウ生成やOSダイアログを仲介し、編集ロジック自体は同じWeb UIを使う。`?embedded=1` は埋め込みEditor用の表示状態を切り替える。
 
-EditorはLanguage Server Protocolのクライアントではない。補完、診断、定義位置、workspace symbolは `editor.js` とローカルHTTP API、Parser/Checker/Analyzerの呼び出しで実装する。Browser Playerは `Edit/player.html` と `Edit/player.js`、Native PlayerはC++/SDL実装であり、Editorの表示プレビューとゲーム実行は別の実行経路である。
+EditorはLanguage Server Protocolのクライアントではない。補完、診断、定義位置、workspace symbolは `editor.js` とローカルHTTP API、Parser/Checker/Analyzerの呼び出しで実装する。Browser Playerは `Edit/player.html` と `Edit/player.js`、Native PlayerはC++/SDL実装である。会話UIのプレビューは `player.html?ui-preview=1`、Title / Menuのプレビューは `player.html?screen-preview=1` を埋め込み、Browserの実プレイヤーの描画を利用する。後者には編集中の画面設定とコンパイル済みUIツリーをpostMessageで渡し、編集側のDOMは選択・ドラッグ用の透明な操作領域として使う。プレイ画面はキャンバス全体が収まる倍率で表示し、自動回転や画面端の切り落としを行わない。
+
+会話UIの「場面」は `GET /api/ui-preview-frames` で保存済みシナリオから取得する。`tools/ui-preview.js` が通常のRuntimeをメディア再生なしで評価し、say／choice時点の背景、立ち絵、カメラ、話者、本文、選択肢を記録する。分岐では先頭の選択肢をたどり、最大100場面・20,000命令で停止する。固定のサンプル文や素材一覧の先頭画像では代用しない。テーマ変更時はシナリオで明示された不透明度・描画順だけを優先し、その他には編集中のテーマを反映する。
+
+BrowserとNativeの既定テーマは `shared/player-ui-defaults.js` を共用する。作品がテーマを指定していなくても、packはこの既定テーマを `asset/ui/player-ui.json` に含める。Nativeの会話欄・話者欄・選択肢・再生コントロールは、共有テーマ使用時にBrowserと同じフォールバック配色・角丸・画像配置を用いる。Native／Browserの実描画比較は `node test/native-ui-preview.browser.cjs` で実施でき、比較画像を `build/audit/native-ui-parity/` に保存する。フォントと輪郭のラスタライズ差は許容し、完全な画素一致は要求しない。
 
 ## 2. 画面領域と主要DOM
 
@@ -126,8 +130,12 @@ Scene FlowのScene graph語彙は英語で表示する（`Scene`、`Scene transi
 この仕様書はソース上の現行実装とテストファイル構成に基づく。ここではテストコマンドを実行していないため、列挙したテストが現在のcheckoutで通ること、全ての入力方式/OSで同じキーバインドになることまでは主張しない。Editorの挙動を変更した場合、API単体応答だけでなくdirty/競合、IMEを含むBrowser入力、実際のBrowser PlayerおよびNative経路を対象にしたテストを確認する。 On 2026-10-07, `node test/editor-quick-access.browser.cjs` passed in headless Edge with CDP Accessibility tree assertions for the Command Palette and Problems; this does not replace assistive-technology user testing. The opening sentence records the documentation snapshot before this run; current test evidence is listed after it.
 ## Scene Flow上のFrontend Screen
 
-entry programがstart()を呼ぶと、Scene Flowに型付きscreen nodeとscreen/resume relationを表示する。このscreen nodeはgame-screens.jsonのUI stateを表し、編集対象のTDS fileやgoto targetではない。graphの意味は[スタート画面の実行フロー](startup-flow.md)を参照。
+entry programがscreen titleを呼ぶと、Scene Flowに型付きscreen nodeとscreen/resume relationを表示する。このscreen nodeはgame-screens.jsonのUI stateを表し、編集対象のTDS fileやgoto targetではない。graphの意味は[スタート画面の実行フロー](startup-flow.md)を参照。
 
 Editor起動時のproject選択はこのPlayer screenとは独立している。Electronは `NOVEL_PROJECT_ROOT` または有効なrecent projectを使い、どちらもなければtemporary workspaceを作る。Browser serverの直接起動では `--project`、`NOVEL_PROJECT_ROOT`、呼び出し側の既定project（通常はrepositoryの `Title/`）が使われ、Electronのrecent listやprocess current directoryからは選ばれない。詳細は[Startup flow](startup-flow.md)を参照。
+
+Editorの `/` と `/start.html` は作品選択のスタート画面を表示する。新しい作品の作成、既存の作品フォルダーを開く、最近の作品から再開する操作を提供し、選択後に `/index.html` の編集画面へ進む。新規作成では `POST /api/project/open` に `create: true, emptyOnly: true` を送り、既存ファイルがあるフォルダーを拒否する。DesktopではOSのフォルダー選択、Browserでは保存先パスの入力を使う。編集画面の「ファイル → スタート画面へ」は左右の編集内容を保存し、未保存の変更が残っていなければ戻る。`desktop` と `platform` パラメーターは画面間で保持する。
+
+Explorer・検索・Scene Flow・表示設定は `index.html` の上部メニューと左側のActivity barを共有する。Scene Flowのiframeはグラフと専用の操作パネルのみを描画し、メニューやActivity barを複製しない。Helpも本体の `showLanguageGuide()` を使用する。`/flow.html` を直接開いた場合は `/index.html?view=flow` に入り、同じ編集画面で表示する。分割エディタは `/index.html?embedded=1&scene=…` を読み込む。
 
 Build-blocking warnings appear in a compact notification at the upper right, below the Build/Play toolbar. It stays visible without a timeout until the user presses its × button. Each warning shows its project-relative file path, line number, and message. Selecting the file:line link opens that file and moves the editor to the diagnostic. Multiple warnings appear in a scrollable list.

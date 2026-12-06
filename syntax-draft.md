@@ -25,7 +25,7 @@ character hero {
 
 scene main {
   # 初期画面を開き、「開始」後にこのsceneの続きへ進む。
-  start()
+  screen title
   bg room
   show hero.normal center
   say hero "こんにちは。"
@@ -35,7 +35,7 @@ scene main {
     "立ち去る" { hide hero }
   }
   # この例では物語の区切りで初期画面へ戻る。
-  start()
+  screen title
 }
 ```
 
@@ -159,13 +159,14 @@ Project/
 ## 4. includeと複数ファイル
 
 ```tds
-include "functions.tds" as funcs
+include std*
+include functions.tds as funcs
 include "chapter/common.tds" as common
 include "std/math.tds" as math
 include "std/motion/walk.tds" as walk
 ```
 
-- importには必ず一意な別名を指定し、関数は `funcs.add(1)` のように修飾して呼び出す。
+- 関数は `funcs.add(1)` のように呼び出し名で修飾する。`as` を省略すると拡張子を除いたファイル名が呼び出し名になる。同じファイル内で呼び出し名を重複させない。
 - 引用符あり・なしの両形式を使用できる。
 - 拡張子を省略した参照には `.tds` が補われる。
 - 絶対パスと `..` によるプロジェクト外参照は禁止される。
@@ -173,6 +174,7 @@ include "std/motion/walk.tds" as walk
 - include先は再利用宣言用モジュールで、シーンや実行命令は書けない。関数名は別名で修飾される。アセット、キャラクター、struct、global宣言は互換性のためプロジェクト共通カタログに統合される。
 - モジュールのglobal宣言は依存先から初期化される。シナリオファイルへの遷移は `goto` のみで行う。
 - include先の `struct` はプロジェクト統合時に型宣言として取り込まれ、include元のグローバル宣言・関数シグネチャ・関数本体から参照できる。循環includeや同名structはエラーになる。
+- 引用符と `as` は省略可能。`include std/math.tds` は `math.sin(...)` のように使う。`as` 省略時は拡張子を除いたファイル名が呼び出し名になる。識別子にできない名前は `as` で指定する。`include std*` は全標準モジュールを `math`、`text`、`collections`、`walk`、`effects` の名前で読み込む。`std*` に `as` は指定できず、その他のワイルドカードには対応しない。
 - `std/` はエディター同梱の読み取り専用標準ライブラリ用予約パスで、作品内の `scenario_dir/std/` より優先される。`std/math.tds`、`std/motion/walk.tds`、`std/motion/effects.tds`、`std/text.tds`、`std/collections.tds` をincludeできる。
 
 例: `include "std/math.tds" as math` の後に `math.sin(angle)`、`include "std/motion/walk.tds" as walk` の後に `walk.character("ayase", 120.0, 3, 2.0, 6.0)` または `walk.walk_x(120.0, progress)` と書く。`walk.character` の引数はキャラクター名、最終横移動量(px)、歩行周期数、時間(秒)、上下揺れ幅(px)。表示中のキャラクターだけを動かし、静的解析で存在を証明できない呼び出しにはIDE警告を出す。`std/motion/effects.tds` は `shake`、`breathe`、`hop`、`drift`、`std/text.tds` は単語分割と結合、`std/collections.tds` は文字列リストの検索・重複除去・要素除去を提供する。引数と単位の詳細は [`std/README.md`](std/README.md) を参照。

@@ -2,7 +2,7 @@
   "version": 1,
   "scaleMode": "contain",
   "initial": "title",
-  "saveId": "spring-late-love",
+  "saveId": "test",
   "stylesheet": "screens/shared.css",
   "controlSettings": "screens/ui-controls.txt",
   "controlSkins": {
@@ -40,7 +40,8 @@
   },
   "screens": {
     "title": {
-      "background": "ui/backgrounds/otome-domain-title-v1.png",
+      "background": "bg/title-summer-ayaka-v1.png",
+      "description": "",
       "template": "screens/title.html"
     },
     "pause": {
@@ -48,39 +49,39 @@
       "template": "screens/pause.html"
     },
     "log": {
-      "background": "ui/backgrounds/otome-domain-title-v1.png",
+      "background": "bg/seaside.png",
       "template": "screens/log.html"
     },
     "about": {
-      "background": "ui/backgrounds/otome-domain-title-v1.png",
+      "background": "bg/seaside.png",
       "template": "screens/about.html"
     },
     "system": {
-      "background": "ui/backgrounds/otome-domain-title-v1.png",
+      "background": "bg/seaside.png",
       "template": "screens/system.html"
     },
     "sound": {
-      "background": "ui/backgrounds/otome-domain-title-v1.png",
+      "background": "bg/seaside.png",
       "template": "screens/sound.html"
     },
     "extra": {
-      "background": "ui/backgrounds/otome-domain-title-v1.png",
+      "background": "bg/seaside.png",
       "template": "screens/extra.html"
     },
     "save": {
-      "background": "ui/backgrounds/otome-domain-title-v1.png",
+      "background": "bg/seaside.png",
       "template": "screens/save.html",
       "role": "save-slots",
       "slotPages": 10
     },
     "load": {
-      "background": "ui/backgrounds/otome-domain-title-v1.png",
+      "background": "bg/seaside.png",
       "template": "screens/load.html",
       "role": "load-slots",
       "slotPages": 10
     },
     "gallery": {
-      "background": "ui/backgrounds/otome-domain-title-v1.png",
+      "background": "bg/seaside.png",
       "template": "screens/gallery.html"
     }
   },

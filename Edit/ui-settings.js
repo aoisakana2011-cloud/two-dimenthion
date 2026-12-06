@@ -9,6 +9,31 @@
   const nav = page.querySelector('.ui-settings-nav');
   const fields = page.querySelector('#ui-settings-fields');
   const jsonEditor = page.querySelector('#ui-settings-json');
+  const jsonCode = page.querySelector('#ui-settings-json-code');
+  const jsonHighlight = page.querySelector('#ui-settings-json-highlight');
+  const jsonLines = page.querySelector('#ui-settings-json-lines');
+  function syncJsonCode() {
+    const escape = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const source = jsonEditor.value;
+    const tokens = /"(?:\\[\s\S]|[^"\\])*"?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\]:,]/g;
+    let html = '', offset = 0;
+    for (const match of source.matchAll(tokens)) {
+      html += escape(source.slice(offset, match.index));
+      const token = match[0];
+      const type = token.startsWith('"') ? (/^\s*:/.test(source.slice(match.index + token.length)) ? 'property' : 'string')
+        : /^(true|false|null)$/.test(token) ? 'keyword' : /^-?\d/.test(token) ? 'number' : 'punctuation';
+      html += `<span class="hl-${type}">${escape(token)}</span>`;
+      offset = match.index + token.length;
+    }
+    jsonHighlight.innerHTML = html + escape(source.slice(offset)) + '\n';
+    jsonLines.textContent = Array.from({ length: source.split('\n').length }, (_, i) => i + 1).join('\n');
+    syncJsonScroll();
+  }
+  function syncJsonScroll() {
+    jsonHighlight.scrollTop = jsonEditor.scrollTop;
+    jsonHighlight.scrollLeft = jsonEditor.scrollLeft;
+    jsonLines.scrollTop = jsonEditor.scrollTop;
+  }
   const saveButton = page.querySelector('#ui-settings-save');
   const dirtyMark = page.querySelector('#ui-settings-dirty');
   const errorBox = page.querySelector('#ui-settings-error');
@@ -35,7 +60,7 @@
     message: '本文', nameplate: 'Speaker Nameplate', text: '文字', screen: '画面', dialog: 'Dialog Panel', choices: '選択肢',
   };
   const sectionSpecs = {
-    screen: { title: '画面', description: 'Browser と Native が共有する論理キャンバスのサイズです。', paths: [['screen', 'width'], ['screen', 'height']] },
+    screen: { title: '画面', description: 'Browser と Native が共有する論理キャンバスのサイズです。', paths: [['font'], ['screen', 'width'], ['screen', 'height']] },
     backdrop: { title: 'Background / Fog', description: '画面下部の Fog を含む、キャンバスの背景効果を調整します。', paths: [['screen', 'backdrop']] },
     dialog: { title: 'Dialog Panel', description: '会話枠の画像、位置、サイズ、不透明度を設定します。', paths: [['dialog', 'image'], ['dialog', 'opacity'], ['dialog', 'x'], ['dialog', 'y'], ['dialog', 'width'], ['dialog', 'height']] },
     message: { title: '本文', description: '会話枠の中で本文を表示する領域と文字スタイルを設定します。', paths: [['dialog', 'message']] },
@@ -79,6 +104,29 @@
   let gridVisible = false;
   let selectedPart = '';
   let activeDrag = null;
+  let previewFrames = [], previewFramesLoaded = false;
+  const sceneSelect = page.querySelector('#ui-settings-scene-select');
+  sceneSelect.title = '保存済みシナリオの最初の経路。分岐では先頭の選択肢をたどります。';
+  async function loadPreviewFrames() {
+    sceneSelect.disabled = true;
+    try {
+      const result = await request('/api/ui-preview-frames');
+      previewFrames = result.frames || [];
+      sceneSelect.replaceChildren();
+      for (const frame of previewFrames) {
+        const option = document.createElement('option'); option.value = frame.id;
+        option.textContent = `${frame.choices.length ? '選択肢' : '会話'} ${frame.file}:${frame.line} ${frame.text.slice(0, 24)}`;
+        sceneSelect.append(option);
+      }
+      const firstChoice = previewFrames.find(frame => frame.choices.length);
+      if (firstChoice) sceneSelect.value = firstChoice.id;
+      if (!previewFrames.length) sceneSelect.append(new Option('表示できる会話・選択肢がありません', ''));
+      previewFramesLoaded = true;
+      sendPlayerPreviewTheme();
+      setStatus(result.warning || '作品内の実際の場面をプレビューしています');
+    } catch (error) { setStatus(error.message, true); }
+    finally { sceneSelect.disabled = false; }
+  }
 
   const clone = value => JSON.parse(JSON.stringify(value));
   const getPath = (object, path) => path.reduce((value, key) => value?.[key], object);
@@ -123,6 +171,9 @@
     const isDirty = JSON.stringify(draftTheme) !== JSON.stringify(originalTheme);
     dirtyMark.hidden = !isDirty;
     saveButton.disabled = !isDirty || jsonInvalid || fieldInvalid || saving || loading;
+    if (isDirty && !jsonInvalid && !fieldInvalid && !saving && !loading) {
+      page.querySelector('#ui-settings-preview-status').textContent = '未保存の変更をプレビューしています。上部の「保存」で確定します。';
+    }
   }
   function showPage() {
     page.hidden = false;
@@ -157,6 +208,10 @@
       const defaultLayers = { background: 0, video: 1, character: 2, image: 3, fog: 4, dialogue: 5, controls: 6, menu: 7 };
       originalTheme.layers = { ...defaultLayers, ...(originalTheme.layers || {}) };
       draftTheme.layers = { ...defaultLayers, ...(draftTheme.layers || {}) };
+      for (const theme of [originalTheme, draftTheme]) {
+        theme.font ??= '';
+        for (const text of [theme.dialog.message, theme.dialog.nameplate.text, theme.choices.text]) text.font ??= '';
+      }
       page.querySelector('#ui-settings-document-path').textContent = themePath;
       loading = false;
       jsonInvalid = false;
@@ -171,8 +226,20 @@
       setStatus(error.message, true);
     }
   }
-  async function openPage() {
+  async function openPage({ mode = 'ui' } = {}) {
+    const effects = mode === 'effects';
+    page.dataset.presentationMode = effects ? 'effects' : 'ui';
+    page.setAttribute('aria-label', effects ? 'Scene Effects Editor' : 'UI Theme Editor');
+    page.querySelector('.ui-settings-eyebrow').textContent = effects ? 'SCENE EFFECTS' : 'UI DESIGN';
+    page.querySelector('.ui-settings-nav-heading').textContent = effects ? 'EFFECTS' : 'THEME';
+    nav.querySelectorAll('[data-ui-settings-section]').forEach(button => {
+      button.hidden = effects && !['backdrop', 'audio', 'layers', 'advanced'].includes(button.dataset.uiSettingsSection);
+    });
+    previewTarget.querySelectorAll('option').forEach(option => { option.hidden = effects && !['', 'fog'].includes(option.value); });
+    if (effects) selectedPart = 'fog';
     window.hideSceneFlowView?.();
+    const screensEditor = document.querySelector('.game-screen-settings');
+    if (screensEditor) screensEditor.hidden = true;
     showPage();
     if (playerPreview && !playerPreview.hasAttribute('src')) playerPreview.src = playerPreview.dataset.previewSrc || '/player.html?ui-preview=1';
     if (!draftTheme || loading) await loadTheme();
@@ -180,6 +247,8 @@
       renderFields();
       renderPreview();
     }
+    selectSection(effects ? 'backdrop' : 'screen');
+    if (!previewFramesLoaded) await loadPreviewFrames();
   }
 
   function updatePreviewColor(input, path, color) {
@@ -205,6 +274,17 @@
     label.className = 'ui-settings-field';
     const title = document.createElement('span'); title.textContent = humanize(key);
     label.append(title);
+    if (key === 'font') {
+      title.textContent = 'フォント';
+      const select = document.createElement('select'); select.dataset.fontPath = path.join('.');
+      for (const font of [{ id: '', name: '標準（作品設定を継承）' }, ...NovelFonts.fonts]) {
+        const option = document.createElement('option'); option.value = font.id;
+        option.textContent = font.name + (font.kind ? ` / ${font.kind}` : ''); select.append(option);
+      }
+      select.value = value;
+      select.addEventListener('change', () => { setPath(draftTheme, path, select.value); changed(); renderPreview(); });
+      label.append(select); container.append(label); return;
+    }
     if (typeof value === 'boolean') {
       const input = document.createElement('input'); input.type = 'checkbox'; input.checked = value;
       input.addEventListener('change', () => { setPath(draftTheme, path, input.checked); changed(); renderPreview(); });
@@ -296,17 +376,133 @@
     if (Array.isArray(value)) { addPrimitiveEditor(container, key, value, path); return; }
     addPrimitiveEditor(container, key, value, path);
   }
+  function renderStateImages(container, modelPath, normalKey, activeKey, prefix = '') {
+    const model = () => getPath(draftTheme, modelPath) || getPath({ controls: defaultControls }, modelPath);
+    const imageCards = [];
+    const imageCard = (key, title, description) => {
+      const card = document.createElement('section'); card.className = 'ui-choice-image-card'; card.dataset.imageState = key;
+      const heading = document.createElement('h3'); heading.textContent = title;
+      const help = document.createElement('p'); help.className = 'ui-choice-help'; help.textContent = description;
+      const preview = document.createElement('div'); preview.className = 'ui-choice-image-preview';
+      const image = document.createElement('img'); image.alt = title + 'のプレビュー';
+      const empty = document.createElement('span'); preview.append(image, empty);
+      const label = document.createElement('label'); label.textContent = '使用する画像';
+      const select = document.createElement('select'); select.setAttribute('aria-label', title + 'に使用する画像');
+      const none = document.createElement('option'); none.value = ''; none.textContent = key === normalKey ? '画像なし（標準のボタン）' : '非アクティブ時と同じ'; select.append(none);
+      const values = new Set([...imagePathList.options].map(option => option.value));
+      if (model()[key]) values.add(model()[key]);
+      for (const value of values) { const option = document.createElement('option'); option.value = value; option.textContent = value; select.append(option); }
+      select.value = model()[key] || ''; label.append(select);
+      const refresh = () => {
+        const chosen = model()[key] || (key === activeKey ? model()[normalKey] : '');
+        image.hidden = !chosen; empty.hidden = Boolean(chosen);
+        if (chosen) image.src = assetUrl(chosen); else image.removeAttribute('src');
+        empty.textContent = key === normalKey ? '標準のボタンを使用' : '非アクティブ時の見た目を使用';
+      };
+      select.addEventListener('change', () => { setPath(draftTheme, [...modelPath, key], select.value); imageCards.forEach(update => update()); changed(); renderPreview(); });
+      imageCards.push(refresh); refresh();
+      card.append(heading, help, preview, label); container.append(card);
+    };
+    imageCard(normalKey, prefix +  '非アクティブ時の画像', 'マウスもキーボードの選択も当たっていないボタンの見た目です。');
+    imageCard(activeKey, prefix +  'アクティブ時の画像', 'マウスを重ねたとき・キーで選んだときの見た目です。クリック後の画像ではありません。');
+  }
+  function renderControlFields() {
+    page.querySelector('#ui-settings-section-description').textContent = '会話画面のSave／Loadボタンを設定します。画像は通常時と、マウス・キーで選んだときに分けて指定できます。';
+    const controls = draftTheme.controls || defaultControls;
+    addPrimitiveEditor(fields, 'enabled', controls.enabled !== false, ['controls', 'enabled']);
+    addPrimitiveEditor(fields, 'anchor', controls.anchor || 'dialogue-top-left', ['controls', 'anchor']);
+    controls.buttons.forEach((button, index) => {
+      const group = document.createElement('fieldset'); group.className = 'ui-settings-fieldset ui-choice-group';
+      const legend = document.createElement('legend'); legend.textContent = button.action === 'save' ? 'Saveボタン' : 'Loadボタン';
+      group.append(legend); fields.append(group);
+      const root = ['controls', 'buttons', index];
+      const displayLabel = document.createElement('label'); displayLabel.className = 'ui-settings-field';
+      const caption = document.createElement('span'); caption.textContent = 'ボタンの表示';
+      const display = document.createElement('select'); display.setAttribute('aria-label', legend.textContent + 'の表示');
+      for (const [value, label] of [['both', '画像と文字'], ['image', '画像のみ']]) {
+        const option = document.createElement('option'); option.value = value; option.textContent = label; display.append(option);
+      }
+      display.value = button.display === 'image' ? 'image' : 'both';
+      display.addEventListener('change', () => { setPath(draftTheme, [...root, 'display'], display.value); changed(); renderPreview(); });
+      displayLabel.append(caption, display); group.append(displayLabel);
+      const displayHelp = document.createElement('p'); displayHelp.className = 'ui-choice-help'; displayHelp.textContent = '文字入りの画像は「画像のみ」にすると、ボタンの文字が重なりません。'; group.append(displayHelp);
+      for (const key of ['label', 'x', 'y', 'width', 'height']) addPrimitiveEditor(group, key, button[key] ?? (key === 'label' ? button.action : 0), [...root, key]);
+      renderStateImages(group, root, 'image', 'hoverImage', (button.action === 'save' ? 'Save' : 'Load') + '：');
+      const extra = Object.entries(button).filter(([key]) => !['id', 'action', 'display', 'label', 'x', 'y', 'width', 'height', 'image', 'hoverImage'].includes(key));
+      for (const [key, value] of extra) renderValue(group, key, value, [...root, key]);
+    });
+  }
+  function renderChoiceFields() {
+    page.querySelector('#ui-settings-section-description').textContent = 'プレビューで選択肢を動かすか、下の項目で調整します。位置とサイズはゲーム画面のpxです。';
+    const group = (title, help) => {
+      const section = document.createElement('fieldset'); section.className = 'ui-settings-fieldset ui-choice-group';
+      const legend = document.createElement('legend'); legend.textContent = title;
+      const note = document.createElement('p'); note.className = 'ui-choice-help'; note.textContent = help;
+      section.append(legend, note); fields.append(section); return section;
+    };
+    const field = (container, path, caption, help) => {
+      const fullPath = ['choices', ...path]; const value = getPath(draftTheme, fullPath);
+      addPrimitiveEditor(container, path.at(-1), value ?? '', fullPath);
+      const label = container.lastElementChild; label.dataset.settingPath = fullPath.join('.');
+      label.firstElementChild.textContent = caption;
+      if (typeof value === 'number') {
+        label.classList.add('ui-choice-pixel-field');
+        const unit = document.createElement('small'); unit.className = 'ui-choice-unit'; unit.textContent = 'px'; label.append(unit);
+      }
+      if (help) {
+        const hint = document.createElement('small'); hint.className = 'ui-choice-field-help'; hint.textContent = help;
+        label.append(hint);
+      }
+    };
+    const layout = group('一覧の配置', '画面の左上を基準に、選択肢全体を配置します。');
+    field(layout, ['x'], '左からの位置'); field(layout, ['y'], '上からの位置');
+    field(layout, ['width'], '一覧・ボタンの幅');
+    field(layout, ['height'], '一覧の表示範囲', '全体を表示しきれない場合は、この高さの中でスクロールします。');
+    const buttons = group('ボタンの見た目', '選択肢1個の高さと、ボタン同士の間隔を調整します。');
+    field(buttons, ['itemHeight'], '1個の高さ'); field(buttons, ['gap'], 'ボタン間の余白');
+    renderStateImages(buttons, ['choices'], 'image', 'activeImage');
+    const type = group('ボタン内の文字', '各ボタンの左上を基準に、文字の位置と表示領域を調整します。');
+    field(type, ['text', 'x'], '左の余白'); field(type, ['text', 'y'], '上の余白');
+    field(type, ['text', 'width'], '文字を表示する幅');
+    field(type, ['text', 'height'], '文字領域の高さ');
+    field(type, ['text', 'size'], '文字の大きさ');
+    field(type, ['text', 'font'], '書体');
+    const colorRow = document.createElement('label'); colorRow.className = 'ui-settings-field';
+    const colorName = document.createElement('span'); colorName.textContent = '文字色';
+    const picker = document.createElement('input'); picker.type = 'color'; picker.value = hexColor(draftTheme.choices.text.color); picker.setAttribute('aria-label', '選択肢の文字色');
+    picker.addEventListener('input', () => {
+      const color = draftTheme.choices.text.color;
+      const rgb = picker.value.slice(1).match(/../g).map(channel => parseInt(channel, 16));
+      setPath(draftTheme, ['choices', 'text', 'color'], [...rgb, color[3]]); changed(); renderPreview();
+    });
+    colorRow.append(colorName, picker); type.append(colorRow);
+    const opacityRow = document.createElement('label'); opacityRow.className = 'ui-settings-field';
+    const opacityName = document.createElement('span'); opacityName.textContent = '文字の不透明度';
+    const range = document.createElement('input'); range.type = 'range'; range.min = '0'; range.max = '100'; range.step = '1'; range.value = String(Math.round(draftTheme.choices.text.color[3] / 255 * 100)); range.setAttribute('aria-label', '選択肢の文字の不透明度');
+    const output = document.createElement('output'); output.textContent = range.value + '%';
+    range.addEventListener('input', () => { draftTheme.choices.text.color[3] = Math.round(Number(range.value) / 100 * 255); output.textContent = range.value + '%'; changed(); renderPreview(); });
+    const opacityControl = document.createElement('span'); opacityControl.className = 'ui-choice-opacity'; opacityControl.append(range, output);
+    opacityRow.append(opacityName, opacityControl); type.append(opacityRow);
+  }
   function renderFields() {
+    page.querySelector('#ui-settings-audio-preview').hidden = activeSection !== 'audio';
     const spec = sectionSpecs[activeSection];
     page.querySelector('#ui-settings-section-title').textContent = spec.title;
     page.querySelector('#ui-settings-section-description').textContent = spec.description;
     fields.replaceChildren();
     fields.hidden = activeSection === 'advanced';
-    jsonEditor.hidden = activeSection !== 'advanced';
+    jsonCode.hidden = activeSection !== 'advanced';
     page.querySelector('#ui-settings-json-format').hidden = activeSection !== 'advanced';
     if (activeSection === 'advanced') {
       jsonEditor.value = JSON.stringify(draftTheme, null, 2);
+      syncJsonCode();
       return;
+    }
+    if (activeSection === 'choices') {
+      renderChoiceFields(); fieldInvalid = false; changed(); return;
+    }
+    if (activeSection === 'controls') {
+      renderControlFields(); fieldInvalid = false; changed(); return;
     }
     for (const path of spec.paths) {
       const value = path[0] === 'controls' && getPath(draftTheme, path) === undefined
@@ -427,6 +623,9 @@
     stage.style.setProperty('--ui-preview-grid-size', `${(Number(gridSize.value) || 8) * scale}px`);
     stage.classList.toggle('show-grid', gridVisible);
     stage.style.width = `${width * scale}px`; stage.style.height = `${height * scale}px`;
+    // Keep the Player viewport at the authored resolution; scale the complete
+    // result once instead of giving the renderer a smaller responsive viewport.
+    Object.assign(playerPreview.style, { width: `${width}px`, height: `${height}px`, transformOrigin: '0 0', transform: `scale(${scale})` });
     stage.style.aspectRatio = `${width} / ${height}`;
     page.querySelector('#ui-settings-dimensions').textContent = `${width} × ${height}`;
     const fog = theme.screen.backdrop?.bottomFog;
@@ -489,7 +688,8 @@
   }
   function sendPlayerPreviewTheme() {
     if (!playerPreviewReady || !draftTheme || !playerPreview?.contentWindow) return;
-    playerPreview.contentWindow.postMessage({ type: 'novel-ui-preview:theme', path: themePath, theme: draftTheme }, location.origin);
+    const frame = previewFrames.find(frame => frame.id === sceneSelect.value);
+    playerPreview.contentWindow.postMessage({ type: 'novel-ui-preview:theme', path: themePath, theme: draftTheme, frame }, location.origin);
   }
   function renderAudioMeters(audio) {
     const container = page.querySelector('#ui-settings-audio-preview');
@@ -557,6 +757,8 @@
     if (button) selectSection(button.dataset.uiSettingsSection);
   });
   previewTarget.addEventListener('change', () => selectPart(previewTarget.value));
+  sceneSelect.addEventListener('change', sendPlayerPreviewTheme);
+  page.querySelector('#ui-settings-scene-refresh').addEventListener('click', loadPreviewFrames);
   gridToggle.addEventListener('click', () => {
     gridVisible = !gridVisible;
     gridToggle.setAttribute('aria-pressed', String(gridVisible));
@@ -579,9 +781,28 @@
     event.stopPropagation();
     if (selectedPart) beginDrag(event, selectedPart, 'resize');
   });
-  jsonEditor.addEventListener('input', parseJsonDraft);
+  jsonEditor.addEventListener('input', () => { syncJsonCode(); parseJsonDraft(); });
+  jsonEditor.addEventListener('scroll', syncJsonScroll);
+  jsonEditor.addEventListener('keydown', event => {
+    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key !== 'Tab' && event.key !== 'Enter') return;
+    event.preventDefault();
+    const start = jsonEditor.selectionStart;
+    const lineStart = jsonEditor.value.lastIndexOf('\n', start - 1) + 1;
+    const prefix = jsonEditor.value.slice(lineStart, start);
+    const indent = prefix.match(/^\s*/)[0];
+    if (event.key === 'Tab' && event.shiftKey) {
+      const length = Math.min(2, indent.length);
+      jsonEditor.setRangeText('', lineStart, lineStart + length, 'preserve');
+    } else {
+      const insert = event.key === 'Tab' ? '  ' : '\n' + indent + (/[{[]\s*$/.test(prefix) ? '  ' : '');
+      // Native editing keeps the insertion in the browser's undo history.
+      document.execCommand('insertText', false, insert);
+    }
+    syncJsonCode(); parseJsonDraft();
+  });
   page.querySelector('#ui-settings-json-format').addEventListener('click', () => {
-    if (parseJsonDraft()) jsonEditor.value = JSON.stringify(draftTheme, null, 2);
+    if (parseJsonDraft()) { jsonEditor.value = JSON.stringify(draftTheme, null, 2); syncJsonCode(); }
   });
   page.querySelector('#ui-settings-revert').addEventListener('click', () => {
     if (!originalTheme) return;
@@ -594,7 +815,11 @@
     playerPreviewReady = true;
     sendPlayerPreviewTheme();
   });
-  const observer = new ResizeObserver(() => renderPreview());
+  let previewResizeFrame = 0;
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(previewResizeFrame);
+    previewResizeFrame = requestAnimationFrame(() => { if (!page.hidden) renderPreview(); });
+  });
   observer.observe(viewport);
   window.openUiSettingsPage = openPage;
   window.closeUiSettingsPage = hidePage;

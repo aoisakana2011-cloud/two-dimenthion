@@ -1,6 +1,6 @@
 /* Shared, understated scrollbars for the editor, Scene Flow, and player. */
 :where(*) {
-  scrollbar-color: #555 transparent;
+  scrollbar-color: var(--scrollbar-thumb, #555) transparent;
   scrollbar-width: thin;
 }
 
@@ -18,16 +18,16 @@
   min-height: 24px;
   border: 2px solid transparent;
   border-radius: 8px;
-  background-color: #555;
+  background-color: var(--scrollbar-thumb, #555);
   background-clip: content-box;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background-color: #686868;
+  background-color: var(--scrollbar-thumb-hover, #686868);
 }
 
 *::-webkit-scrollbar-thumb:active {
-  background-color: #777;
+  background-color: var(--scrollbar-thumb-active, #777);
 }
 
 *::-webkit-scrollbar-button {

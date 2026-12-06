@@ -1,0 +1,5 @@
+scenario_dir = senario
+asset_dir = asset
+start_file = main.tds
+title = test
+native_ui_theme = player-ui.json

@@ -116,7 +116,7 @@ async function main() {
       }
       return route.fulfill({ json: { nodes: [{ id: 'latest-refresh.tds', label: 'latest-refresh', sceneNames: ['latest'], reachable: true, diagnostics: [] }], edges: [] } });
     });
-    await page.goto(`${server.base}/flow.html`);
+    await page.goto(`${server.base}/flow.html?embedded=1`);
     await page.waitForFunction(() => document.querySelectorAll('.flow-node').length === 50, null, { timeout: 12_000 }).catch(async (error) => {
       const state = await page.evaluate(() => ({ status: document.querySelector('#status')?.textContent, flowCount: document.querySelector('#flow-count')?.textContent, helper: Boolean(window.FlowLayout) }));
       throw Error(`Synthetic graph did not render: ${JSON.stringify(state)}; page errors=${errors.join(' | ')}; ${error.message}`);
@@ -127,7 +127,7 @@ async function main() {
     assert.equal(await page.locator('.detail-title').textContent(), 'chapter01/scene1.tds');
     assert.match(await page.locator('.detail-meta').allTextContents().then(items => items.join(' ')), /Scenes \(4\).*Reachable scenes: 3\/4/);
     assert.doesNotMatch(await page.locator('.flow-node text').allTextContents().then(items => items.join(' ')), /シーン/);
-    assert.equal(await page.locator('.canvas header small').textContent(), ' | Drag folders | Scroll vertically | Ctrl+Scroll: Zoom | Double-click: Open file');
+    assert.equal(await page.locator('.canvas header small').textContent(), ' | Drag folders | Scroll vertically | Ctrl+Scroll: Zoom | Double-click or focus node + F2: Open file');
     assert.match(await page.locator('.flow-count-label').textContent(), /50 scenes/);
     assert.equal(await page.locator('.flow-node[data-file="chapter01/scene1.tds"] text').textContent(), 'scene1 · 4 scenes');
     assert.equal(await page.locator('#start, #end, #validate, #swap-range, #result, [data-range-target]').count(), 0,

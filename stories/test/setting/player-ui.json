@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "screen": {
+    "width": 1280,
+    "height": 720,
+    "backdrop": {
+      "bottomFog": {
+        "enabled": false,
+        "color": [
+          12,
+          15,
+          18,
+          255
+        ],
+        "height": 220
+      }
+    }
+  },
+  "dialog": {
+    "image": "",
+    "opacity": 0.9,
+    "x": 54,
+    "y": 520,
+    "width": 1172,
+    "height": 170,
+    "message": {
+      "x": 60,
+      "y": 55,
+      "width": 1088,
+      "height": 105,
+      "size": 25,
+      "color": [
+        242,
+        246,
+        243,
+        255
+      ]
+    },
+    "nameplate": {
+      "x": 18,
+      "y": 8,
+      "width": 300,
+      "height": 43,
+      "image": "",
+      "text": {
+        "x": 0,
+        "y": 0,
+        "width": 300,
+        "height": 43,
+        "size": 21,
+        "color": [
+          164,
+          223,
+          218,
+          255
+        ]
+      }
+    }
+  },
+  "choices": {
+    "x": 290,
+    "y": 190,
+    "width": 700,
+    "height": 330,
+    "itemHeight": 54,
+    "gap": 12,
+    "image": "",
+    "activeImage": "",
+    "text": {
+      "x": 24,
+      "y": 0,
+      "width": 652,
+      "height": 54,
+      "size": 20,
+      "color": [
+        248,
+        239,
+        247,
+        255
+      ]
+    }
+  },
+  "audio": {
+    "bgm": 0.38,
+    "se": 0.5,
+    "voice": 1
+  },
+  "layers": {
+    "background": 0,
+    "video": 1,
+    "character": 2,
+    "image": 3,
+    "fog": 4,
+    "dialogue": 5,
+    "controls": 6,
+    "menu": 7
+  }
+}

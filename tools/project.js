@@ -3,11 +3,29 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { parse, compile, tokenize } = require('../dist');
 const { isBuiltinFunction } = require('../dist/language/builtins');
+const { defaultIncludeAlias } = require('../dist/parser/parser');
 const STANDARD_LIBRARY_PREFIX = 'std/';
 const STANDARD_LIBRARY_ROOT = path.resolve(__dirname, '../std');
 
 function isStandardLibraryInclude(includePath) {
-  return typeof includePath === 'string' && includePath.replaceAll('\\', '/').startsWith(STANDARD_LIBRARY_PREFIX);
+  return typeof includePath === 'string' && (includePath === 'std*' || includePath.replaceAll('\\', '/').startsWith(STANDARD_LIBRARY_PREFIX));
+}
+
+async function expandIncludes(includes) {
+  const expanded = [];
+  for (const include of includes) {
+    if (include.path === 'std*') {
+      for (const module of await listStandardLibrary()) {
+        expanded.push({ ...include, path: module.path, alias: defaultIncludeAlias(module.path) });
+      }
+    } else expanded.push(include);
+  }
+  const aliases = new Set();
+  for (const include of expanded) {
+    if (aliases.has(include.alias)) throw Error(`include alias '${include.alias}' はすでに使用されています`);
+    aliases.add(include.alias);
+  }
+  return expanded;
 }
 
 async function resolveIncludeFile(includePath, scenesRoot) {
@@ -143,17 +161,23 @@ function scanTopLevelDeclarations(source) {
         for (; cursor < tokens.length && tokens[cursor].type !== 'newline' && tokens[cursor].type !== 'eof'
           && !(previous && tokens[cursor].type === 'word' && tokens[cursor].value === 'as' && tokens[cursor].offset > previous.offset + previous.value.length); cursor++) {
           const pathToken = tokens[cursor];
-          if (previous && pathToken.offset > previous.offset + previous.value.length) throw Error('includeパスに空白は使用できません');
+          const standardWildcard = parts.length === 1 && parts[0] === 'std' && pathToken.type === 'symbol' && pathToken.value === '*';
+          if (previous && pathToken.offset > previous.offset + previous.value.length && !standardWildcard) throw Error('includeパスに空白は使用できません');
           parts.push(pathToken.value);
           previous = pathToken;
         }
         includePath = parts.join('');
       }
-      if (tokens[cursor]?.value !== 'as' || tokens[cursor + 1]?.type !== 'word') throw Error('includeには別名が必要です: include "module.tds" as module');
-      const alias = tokens[cursor + 1].value;
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)) throw Error(`includeの別名 '${alias}' が不正です`);
+      let alias;
+      if (tokens[cursor]?.value === 'as') {
+        if (includePath.includes('*')) throw Error('std* には as を指定できません');
+        if (tokens[cursor + 1]?.type !== 'word') throw Error('as の後に include の別名を指定してください');
+        alias = tokens[cursor + 1].value;
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)) throw Error(`includeの別名 '${alias}' が不正です`);
+        cursor += 2;
+      } else alias = defaultIncludeAlias(includePath);
       includes.push({ path: includePath, alias });
-      index = cursor + 1;
+      index = cursor - 1;
     }
     if (token.type === 'symbol' && token.value === '{') depth++;
     else if (token.type === 'symbol' && token.value === '}') depth = Math.max(0, depth - 1);
@@ -167,7 +191,7 @@ async function collectIncludedStructs(source, scenesRoot, seen = new Set(), sour
   try { declarations = scanTopLevelDeclarations(source); }
   catch (error) { if (error && typeof error === 'object' && !error.file) error.file = sourceName; throw error; }
   const discovered = new Set(declarations.structs);
-  for (const include of declarations.includes) {
+  for (const include of await expandIncludes(declarations.includes)) {
     const name = sceneFile(include.path);
     const file = await resolveIncludeFile(name, scenesRoot);
     if (seen.has(file)) throw Error(`includeが循環しています: ${name}`);
@@ -203,6 +227,7 @@ async function resolveProjectScript(source, scenesRoot, seen = new Set(), source
   const script = tagLocations(parse(source, includedStructs, {
     allowCharacterMethodDeclaration: normalizedSourceName === 'std/motion/walk.tds',
   }), sourceName);
+  script.includes = await expandIncludes(script.includes);
   if (isModule) {
     if (script.scenes.length) throw Error(`module '${sourceName}' ではSceneを宣言できません。シナリオファイルへ移動するにはgotoを使ってください`);
     if (script.globals.some((statement) => statement.kind !== 'declare')) throw Error(`module '${sourceName}' には宣言だけを記述できます`);

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.Parser = exports.ParseError = void 0;
+exports.defaultIncludeAlias = defaultIncludeAlias;
 exports.parse = parse;
 const lexer_1 = require("./lexer");
 const ASSET_TYPES = new Set(['bg', 'char', 'bgm', 'se', 'voice', 'video', 'image']);
@@ -17,8 +18,19 @@ const KEYWORDS = new Set([
     'scene', 'asset', 'character', 'struct', 'pose', 'include', 'int', 'float', 'str', 'bool', 'list', 'dict', 'none', 'global', 'const', 'let', 'true', 'false',
     'set', 'unset', 'say', 'bg', 'bgm', 'char', 'show', 'at', 'hide', 'image', 'clear', 'play', 'se', 'effect', 'wait', 'camera',
     'if', 'elif', 'else', 'and', 'or', 'not', 'choice', 'for', 'from', 'to', 'step', 'while',
-    'fn', 'return', 'goto', 'async', 'blocking', 'parallel', 'voice', 'video',
+    'fn', 'return', 'goto', 'async', 'blocking', 'parallel', 'voice', 'video', 'screen',
 ]);
+function defaultIncludeAlias(path) {
+    if (path === 'std*')
+        return '';
+    if (path.includes('*'))
+        throw Error('include の一括指定には std* を使用してください');
+    const alias = path.replaceAll('\\', '/').split('/').pop().replace(/\.tds$/i, '');
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias) || KEYWORDS.has(alias)) {
+        throw Error('ファイル名を別名にできません。as で include の別名を指定してください');
+    }
+    return alias;
+}
 class ParseError extends Error {
     token;
     startColumn;
@@ -104,9 +116,10 @@ class Parser {
             }
             else if (this.atWord('include')) {
                 const include = this.parseInclude();
-                if (includeAliases.has(include.alias))
+                if (include.alias && includeAliases.has(include.alias))
                     throw new ParseError(`include alias '${include.alias}' はすでに使用されています`, this.current);
-                includeAliases.add(include.alias);
+                if (include.alias)
+                    includeAliases.add(include.alias);
                 includes.push(include);
                 this.endLine();
             }
@@ -133,7 +146,8 @@ class Parser {
             while (!this.at('newline') && !this.at('eof')
                 && !(this.atWord('as') && parts.length && previous && this.current.offset > previous.offset + previous.value.length)) {
                 const token = this.current;
-                if (previous && token.offset > previous.offset + previous.value.length)
+                const standardWildcard = parts.length === 1 && parts[0] === 'std' && token.type === 'symbol' && token.value === '*';
+                if (previous && token.offset > previous.offset + previous.value.length && !standardWildcard)
                     throw this.error('include path に空白は使用できません');
                 previous = this.take();
                 parts.push(previous.value);
@@ -142,8 +156,21 @@ class Parser {
             if (!path)
                 throw this.error('include path を指定してください');
         }
-        this.expectWordValue('as');
-        const alias = this.expectIdentifier('as の後に include の別名を指定してください');
+        let alias;
+        if (this.atWord('as')) {
+            if (path === 'std*' || path.includes('*'))
+                throw this.error('std* には as を指定できません');
+            this.take();
+            alias = this.expectIdentifier('as の後に include の別名を指定してください');
+        }
+        else {
+            try {
+                alias = defaultIncludeAlias(path);
+            }
+            catch (error) {
+                throw this.error(error.message);
+            }
+        }
         return { path, alias, line: start.line, column: start.column };
     }
     parseAsset() {
@@ -323,6 +350,8 @@ class Parser {
     }
     parseQualifiedCallName() {
         const first = this.expect('word', '関数名を指定してください');
+        if (first.value === 'start' && this.atValue('('))
+            throw new ParseError('start() は廃止されました。タイトル画面の表示には screen title を使用してください', first);
         if (KEYWORDS.has(first.value) && first.value !== 'list')
             throw new ParseError(`予約語 '${first.value}' は関数名として使用できません`, first);
         const parts = [first.value];
@@ -343,6 +372,19 @@ class Parser {
         if (token.type !== 'word')
             throw this.error('命令を指定してください');
         const command = token.value;
+        if (command === 'start' && this.peekToken().value === '(') {
+            throw this.error('start() は廃止されました。タイトル画面の表示には screen title を使用してください');
+        }
+        if (command === 'screen') {
+            this.take();
+            const target = this.expect('word', 'screen の後に title を指定してください');
+            if (target.value !== 'title')
+                throw new ParseError('screen の表示先は title を指定してください', target);
+            if (!['newline', 'eof'].includes(this.current.type) && this.current.value !== '}') {
+                throw this.error('screen title に引数や括弧は指定できません');
+            }
+            return { kind: 'command', name: 'screen', args: [{ kind: 'literal', value: 'title', line: target.line, column: target.column }], line: token.line, column: token.column };
+        }
         const topLevelOnly = {
             asset: 'asset 宣言はファイルの top-level でのみ使用できます',
             character: 'character 宣言はファイルの top-level でのみ使用できます',
@@ -769,6 +811,8 @@ class Parser {
             else {
                 this.take();
                 if (this.atValue('(')) {
+                    if (token.value === 'start')
+                        throw new ParseError('start() は廃止されました。タイトル画面の表示には screen title を使用してください', token);
                     expr = { kind: 'call', name: token.value, args: this.parseCallArgs(), line: token.line, column: token.column };
                 }
                 else {

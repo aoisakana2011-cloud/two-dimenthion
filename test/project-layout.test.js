@@ -724,7 +724,7 @@ test('project build waits for a project-scoped lock held by another process', as
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'novel-cross-process-build-lock-'));
   t.after(() => fs.rm(dir, {recursive: true, force: true}));
   const layout = seedEmptyProject(dir);
-  await fs.writeFile(path.join(layout.scenesRoot, 'main.tds'), 'start()\nscene main { wait 1 }\n');
+  await fs.writeFile(path.join(layout.scenesRoot, 'main.tds'), 'screen title\nscene main { wait 1\ngoto main }\n');
 
   const child = spawn(process.execPath, [path.resolve(__dirname, '../Edit/server.js'), '--project', dir], {
     env: {...process.env, PORT: '0'}, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],

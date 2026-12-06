@@ -595,7 +595,7 @@ test('the sample project screen templates compile with all navigation targets an
   assert.equal(Object.hasOwn(source.screens.title, 'items'), false, 'HTML-backed screen source does not duplicate legacy button definitions');
   const compiled = compileGameScreens(withSaveLoadScreens(validateGameScreens(source)), documents, { width: 1280, height: 720 });
   assert.equal(compiled.screens.title.uiTree.length, 1);
-  assert.deepEqual(compiled.screens.title.items.map(item => item.action), ['continue', 'start', 'load', 'open-screen', 'open-screen', 'quit']);
+  assert.deepEqual(compiled.screens.title.items.map(item => item.action), ['start', 'continue', 'load', 'open-screen', 'open-screen', 'open-screen', 'open-screen', 'quit']);
   assert.equal(compiled.screens.save.items.filter(item => item.slotIndex !== undefined).length, 12);
   assert.equal(compiled.screens.load.items.find(item => item.action === 'back').label, 'ゲームに戻る');
   assert.equal(compiled.screens.system.uiTree[0].children[0].attrs.class, 'screen-dimmer');

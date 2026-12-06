@@ -176,7 +176,7 @@ Titleサンプルでは `Title/asset/ui/` 以下に背景、ボタン、コン�
 
 ### Title/Home
 
-TDS entryは`start_file`で選び、entry実行中の`start()`が呼ばれた位置で`game-screens.json`の`initial`画面を開く。画面の開始操作後は同じTDS実行の次の命令へ戻る。起動時の自動表示や別title scene設定は使わない。Continueが使えない時は無効状態/非表示等の視覚反応を実アクションと揃える。背景美術と文字メニューを分離するとローカライズしやすい一方、hover/focus/selected演出、BGM開始、遷移演出の設計が要る。実行契約は[Startup flow](startup-flow.md)を参照。
+TDS entryは`start_file`で選び、entry実行中の`screen title`が呼ばれた位置で`game-screens.json`の`initial`画面を開く。画面の開始操作後は同じTDS実行の次の命令へ戻る。起動時の自動表示や別title scene設定は使わない。Continueが使えない時は無効状態/非表示等の視覚反応を実アクションと揃える。背景美術と文字メニューを分離するとローカライズしやすい一方、hover/focus/selected演出、BGM開始、遷移演出の設計が要る。実行契約は[Startup flow](startup-flow.md)を参照。
 
 ### SYSTEM/SOUND
 

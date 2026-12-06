@@ -46,7 +46,7 @@ Runtime は Node では `module.exports`、Browser では `globalThis.NovelRunti
 
 組み込み関数: `str`、`int`、`float`、`__intrinsic_sin`、`__intrinsic_cos`、`list.length`、`list.append`、`list.contains`、`list.remove_all`、`text.trim`、`text.normalize_space`、`text.split`、`text.replace`、`text.join`。`__intrinsic_sin/cos` は標準数学モジュール専用の予約intrinsicで、角度をラジアンで受け取る。`split` / `replace` の検索文字列が空の場合はエラーになる。`runtime.state.*` 組み込み関数は character/background/BGM/volume/dialog opacity、visible variable names、current scene/file/line を読み取る。引数の数または型が合わない場合もエラーになる。
 
-組み込み呼び出しの契約を以下に示す。pure はSceneState・変数・hostを変更しない。`list.append` と `list.remove_all` は入力listを変更せず、新しいlistを返す。`text.join` は受け取ったlistを変更しない。`list.remove_all` と `text.join` は最大100,000要素を処理し、それを超える入力にはloopと同じ上限エラーを返す。`start()` は画面hostへ制御を渡すため、pureではなく非同期である。
+組み込み呼び出しの契約を以下に示す。pure はSceneState・変数・hostを変更しない。`list.append` と `list.remove_all` は入力listを変更せず、新しいlistを返す。`text.join` は受け取ったlistを変更しない。`list.remove_all` と `text.join` は最大100,000要素を処理し、それを超える入力にはloopと同じ上限エラーを返す。`screen title` は画面hostへ制御を渡すため、pureではなく非同期である。
 
 | 名前 | signature → return | 副作用 | 実行時エラー |
 |---|---|---|---|
@@ -209,9 +209,9 @@ Player `beforeInstruction` は current file/scene/line と既読 say 行を更�
 関連テスト名は `test/runtime.test.js` の `functions execute statements, preserve lexical scope and return falsy values`、`choice errors reject the run and restore scope`、`scene state tracks blocking transition time and leaves instant actions complete`、`failed presentation commands roll back only their draft and retain concurrent media completion`、BGM crossfade/audio-clock/stale completion/failure 群、`visual-only mode isolates ... without deleting scene state`、`save cursor restoration preserves active choice-local values ...`、`native and browser runtimes agree on functions, loops, choice and scene transitions`、`native and browser preserve ordered choice interpolation effects after optimization` 等。最適化ON/OFFと両Runtimeを同じchoice fixtureで比較するこの検査は、全ての式・命令組合せの同値性を証明するものではない。
 
 本書のテスト名一覧を作成した時点では、test suite、実 Browser player、Native player を実行していなかった。2026-10-07の追補では `node --test test/standard-library.test.js` により標準motion helperのBrowser／Native移動量・時間一致と範囲端を確認した。これは実デバイス再生や物理入力の網羅確認を示すものではない。
-## start() screen suspension
+## screen title screen suspension
 
-Executing start() pauses scenario execution while the Player displays the initial game screen. The Start action resumes the same runtime stack after the call. No screen is drawn at launch or completion unless TDS executes start() again explicitly. Headless Native execution skips the UI wait. See [startup-flow.md](startup-flow.md).
+Executing screen title pauses scenario execution while the Player displays the initial game screen. The Start action resumes the same runtime stack after the call. No screen is drawn at launch or completion unless TDS executes screen title again explicitly. Headless Native execution skips the UI wait. See [startup-flow.md](startup-flow.md).
 
 ## Standard motion helpers
 

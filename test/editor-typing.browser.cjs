@@ -35,6 +35,28 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('#scene-name')?.value === 'main.tds' && document.querySelector('#editor')?.value.includes('scene main'));
     await fs.writeFile(path.join(layout.scenesRoot, 'helpers.tds'), 'fn smooth(value: float) -> float {\n  return value\n}\n', 'utf8');
 
+    for (const [prefix, suggestion] of [['include std', 'std*'], ['include std/ma', 'std/math.tds']]) {
+      await editor.fill(prefix);
+      await editor.press('End');
+      await editor.evaluate(element => element.dispatchEvent(new Event('input', { bubbles: true })));
+      await page.waitForFunction(text => [...document.querySelectorAll('#suggestions .suggestion')].some(item => item.textContent.includes(text)), suggestion);
+    }
+    for (const include of ['include std*', 'include std *', 'include std/math.tds']) {
+      const source = `${include}\nscene main {\n  wait math.sq\n}`;
+      await editor.fill(source);
+      const position = source.indexOf('math.sq') + 'math.sq'.length;
+      await editor.evaluate((element, caret) => {
+        element.focus();
+        element.setSelectionRange(caret, caret);
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+      }, position);
+      await page.waitForFunction(() => [...document.querySelectorAll('#suggestions .suggestion')].some(item => item.textContent.trim().endsWith('sqrt()')));
+      await editor.press('Enter');
+      assert.ok((await editor.inputValue()).includes('math.sqrt()'), `${include} exposes math function completion`);
+      const formatted = await page.evaluate(value => window.NovelFormatter.format(value), `${include}\nscene main { wait 1 }`);
+      assert.ok(formatted.startsWith(`${include.replace('std *', 'std*')}\n`), 'editor formatter preserves the include shorthand');
+    }
+
     await editor.fill('include "std/math.tds" as math\nscene main { say "hello" }');
     const tokenKinds = await editor.evaluate(() => ({
       path: window.tokenAtSourceOffset(document.querySelector('#editor').value.indexOf('std/math') + 2)?.name,
@@ -195,6 +217,23 @@ scene main { wait 1 }`;
     assert.equal(await editor.inputValue(), ordinary, 'one undo removes the newline');
     await editor.press('Control+Shift+z');
     assert.equal(await editor.inputValue(), indented, 'redo restores the newline');
+
+    await select('say narrator ""', 14);
+    await editor.evaluate(element => {
+      clearEditorHistory();
+      element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      element.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, inputType: 'insertCompositionText', data: '日本語', isComposing: true }));
+      element.setRangeText('日本語', element.selectionStart, element.selectionEnd, 'end');
+      element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: '日本語', isComposing: true }));
+      element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '日本語' }));
+    });
+    assert.equal(await editor.inputValue(), 'say narrator "日本語"');
+    await editor.press('Control+z');
+    assert.equal(await editor.inputValue(), 'say narrator ""', 'undo removes an entire IME conversion');
+    await editor.press('Control+y');
+    assert.equal(await editor.inputValue(), 'say narrator "日本語"', 'redo restores the conversion');
+    await editor.evaluate(element => element.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'historyUndo' })));
+    assert.equal(await editor.inputValue(), 'say narrator ""', 'native history actions use the same editor history');
 
     await select('  say narrator "hello"', 6);
     await editor.press('Enter');

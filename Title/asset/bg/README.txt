@@ -1,1 +1,3 @@
-背景素材です。main.tdsではcourtyardとしてasset/bg/mori.jpgを使用します。
+背景素材です。main.tdsでは近所の道・町並み・海辺を使います。
+
+seaside.svgは夏の海辺を描いた原稿で、seaside.pngはゲーム再生用に書き出した画像です。タイトル画面とシナリオで共通利用します。

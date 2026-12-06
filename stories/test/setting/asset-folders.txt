@@ -1,0 +1,10 @@
+Asset folder conventions
+
+bg/     backgrounds
+char/   character portraits and poses
+bgm/    background music
+se/     sound effects
+voice/  dialogue voice clips
+image/  general images
+video/  video clips
+ui/     optional UI artwork (image paths remain asset-relative)

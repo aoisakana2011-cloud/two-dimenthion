@@ -4,6 +4,7 @@
 #include "scene_geometry.hpp"
 #include "scene_presentation.hpp"
 #include "audio_transition.hpp"
+#include "dialogue_text.hpp"
 #include <SDL3_image/SDL_image.h>
 #include <SDL3_ttf/SDL_ttf.h>
 #include <SDL3_mixer/SDL_mixer.h>
@@ -38,6 +39,26 @@
 #endif
 using novel::json;
 namespace fs = std::filesystem;
+static std::string buttonArtKey(const std::string& text) {
+    unsigned int hash = 2166136261u;
+    for (unsigned char byte : text) hash = (hash ^ byte) * 16777619u;
+    static constexpr char digits[] = "0123456789abcdef";
+    std::string key(8, '0');
+    for (int index = 7; index >= 0; --index) { key[size_t(index)] = digits[hash & 0x0fu]; hash >>= 4; }
+    return key;
+}
+static fs::path systemFontPath(bool mincho = false) {
+#ifdef __APPLE__
+    const std::vector<std::string> candidates = mincho
+        ? std::vector<std::string>{"/System/Library/Fonts/ヒラギノ明朝 ProN.ttc", "/System/Library/Fonts/Hiragino Mincho ProN.ttc", "/System/Library/Fonts/Supplemental/ヒラギノ明朝 ProN.ttc"}
+        : std::vector<std::string>{"/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", "/System/Library/Fonts/Hiragino Sans.ttc", "/System/Library/Fonts/ヒラギノ丸ゴ ProN W4.ttc"};
+    for (const auto& candidate : candidates) if (fs::exists(fs::u8path(candidate))) return fs::u8path(candidate);
+    if (mincho) return systemFontPath(false);
+    return fs::u8path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf");
+#else
+    return fs::u8path(mincho ? "C:/Windows/Fonts/msmincho.ttc" : "C:/Windows/Fonts/meiryo.ttc");
+#endif
+}
 static bool saveIdCompatible(const json& saved, const std::string& expected) {
     if (!saved.is_object() || !saved.contains("saveId")) return true;
     const auto& value = saved.at("saveId");
@@ -169,6 +190,28 @@ struct Engine {
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     TTF_Font* font = nullptr;
+    std::map<std::string, TTF_Font*> themeFonts;
+    json themeFontCatalog = json::array();
+    std::string themeFont, messageFont, speakerFont, choiceFont;
+    void withThemeFont(const std::string& id, const std::function<void()>& draw) {
+        auto* previous = font;
+        if (!id.empty() && uiSettingValues.value("ui.fontFamily",std::string("default")) == "default") {
+            if (!themeFonts.contains(id)) {
+                for (const auto& entry : themeFontCatalog) if (entry.value("id",std::string{}) == id) {
+                    const auto file = entry.at("file").get<std::string>();
+                    if (fs::path(file).filename() != fs::path(file)) throw std::runtime_error("Invalid bundled font path");
+                    auto* loaded = TTF_OpenFont(utf8Path(root / "asset" / "fonts" / file).c_str(),24);
+                    if (!loaded) throw std::runtime_error("Could not load bundled font: " + file);
+                    themeFonts[id] = loaded; break;
+                }
+                if (!themeFonts.contains(id)) throw std::runtime_error("Missing bundled font: " + id);
+            }
+            font = themeFonts.at(id);
+        }
+        try { draw(); } catch (...) { font = previous; throw; }
+        font = previous;
+    }
+    bool sharedPlayerUi = false;
     MIX_Mixer* mixer = nullptr;
     MIX_Track* bgm = nullptr;
     struct AudioPlayback {
@@ -307,6 +350,8 @@ struct Engine {
     fs::path captureSaveNoticeFrame;
     std::vector<std::pair<std::string, std::string>> dialogueHistory;
     int dialogueHistoryScroll = 0;
+    std::optional<size_t> dialogueRevealCount;
+    std::function<void(size_t,size_t)> dialogueRevealObserver;
     std::vector<std::string> options;
     int selection = -1;
     int hovered = -1;
@@ -503,6 +548,14 @@ struct Engine {
     }
     void applyUiTheme(const json& nativeUi, const json& theme, bool loadImages) {
         if (theme.empty()) return;
+        themeFont = theme.value("font",std::string{});
+        if (theme.contains("dialog") && theme.at("dialog").contains("message")) {
+            messageFont = theme.at("dialog").at("message").value("font",std::string{});
+            speakerFont = theme.at("dialog").at("nameplate").at("text").value("font",std::string{});
+            choiceFont = theme.at("choices").at("text").value("font",std::string{});
+        }
+        std::ifstream catalog(root / "asset" / "fonts" / "catalog.json");
+        if (catalog) catalog >> themeFontCatalog;
         if (theme.contains("layers")) {
             if (!theme.at("layers").is_object()) throw std::runtime_error("render layer configuration\u304c\u4e0d\u6b63\u3067\u3059");
             for (const auto& [category, value] : theme.at("layers").items()) {
@@ -519,6 +572,7 @@ struct Engine {
             return (themeDirectory / fs::u8path(name)).lexically_normal().generic_string();
         };
         if (theme.contains("screen") && theme.contains("dialog") && theme.contains("choices")) {
+            sharedPlayerUi = true;
             const auto& d = theme.at("dialog"), &m = d.at("message"), &n = d.at("nameplate"), &c = theme.at("choices");
             const auto& screen = theme.at("screen");
             config["window.width"] = std::to_string(screen.at("width").get<int>()); config["window.height"] = std::to_string(screen.at("height").get<int>());
@@ -533,6 +587,7 @@ struct Engine {
                 if (fog.contains("height")) config["ui.fog_height"] = std::to_string(fog.at("height").get<int>());
             }
             config["dialog.x"] = std::to_string(d.at("x").get<int>()); config["dialog.y"] = std::to_string(d.at("y").get<int>()); config["dialog.width"] = std::to_string(d.at("width").get<int>()); config["dialog.height"] = std::to_string(d.at("height").get<int>());
+            config["dialog.opacity"] = std::to_string(d.value("opacity",1.0));
             config["dialog.text_x"] = std::to_string(m.at("x").get<int>()); config["dialog.text_y"] = std::to_string(m.at("y").get<int>()); config["dialog.text_width"] = std::to_string(m.at("width").get<int>()); config["dialog.text_height"] = std::to_string(m.at("height").get<int>()); config["dialog.text_size"] = std::to_string(m.at("size").get<int>());
             config["dialog.speaker_x"] = std::to_string(n.at("x").get<int>()); config["dialog.speaker_y"] = std::to_string(n.at("y").get<int>()); config["dialog.speaker_width"] = std::to_string(n.at("width").get<int>()); config["dialog.speaker_height"] = std::to_string(n.at("height").get<int>()); config["dialog.speaker_size"] = std::to_string(n.at("text").at("size").get<int>());
             const auto colorText = [](const json& value) { return std::to_string(value[0].get<int>()) + "," + std::to_string(value[1].get<int>()) + "," + std::to_string(value[2].get<int>()) + "," + std::to_string(value[3].get<int>()); };
@@ -636,8 +691,11 @@ struct Engine {
         renderer = SDL_CreateRenderer(window,nullptr);
         if (!window || !renderer) throw std::runtime_error(SDL_GetError());
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-        fs::path fontPath = fs::u8path(config.contains("font.path") ? config["font.path"] : "C:/Windows/Fonts/meiryo.ttc");
+        fs::path fontPath = config.contains("font.path") ? fs::u8path(config["font.path"]) : systemFontPath();
         if (fontPath.is_relative()) fontPath = data / fontPath;
+#ifdef __APPLE__
+        if (!fs::exists(fontPath)) fontPath = systemFontPath();
+#endif
         baseFontPath = fontPath; activeFontPath = fontPath; baseFontSize = number("font.size",24);
         font = TTF_OpenFont(utf8Path(baseFontPath).c_str(), baseFontSize);
         if (!font) throw std::runtime_error(SDL_GetError());
@@ -717,6 +775,7 @@ struct Engine {
         if (mixer) MIX_DestroyMixer(mixer);
         for (auto [key,t] : textures) SDL_DestroyTexture(t);
         if (font) TTF_CloseFont(font);
+        for (auto& [id, loaded] : themeFonts) TTF_CloseFont(loaded);
         if (renderer) SDL_DestroyRenderer(renderer);
         if (window) SDL_DestroyWindow(window);
         MIX_Quit(); TTF_Quit(); SDL_Quit();
@@ -763,9 +822,10 @@ struct Engine {
             float(number("dialog.speaker_width", labelWidth + int(horizontalPadding * 2.0f))),
             float(number("dialog.speaker_height", labelHeight + int(verticalPadding * 2.0f))),
         };
-        const auto alpha = dialogueOpacityOverride >= 0 ? dialogueOpacityOverride : float(number("dialog.opacity", 1));
+        const auto alpha = sharedPlayerUi ? 1.0f : (dialogueOpacityOverride >= 0 ? dialogueOpacityOverride : config.contains("dialog.opacity") ? std::stof(config.at("dialog.opacity")) : 1.0f);
         if (speakerSkin) { SDL_SetTextureAlphaModFloat(speakerSkin, alpha); SDL_RenderTexture(renderer, speakerSkin, nullptr, &frame); SDL_SetTextureAlphaModFloat(speakerSkin, 1); }
-        else { auto fill=color("dialog.background_color", {13,20,33,232}), border=color("dialog.border_color", {112,159,201,180}), accent=color("dialog.accent_color", {100,190,255,255}); fill.a=Uint8(fill.a*alpha); border.a=Uint8(border.a*alpha); accent.a=Uint8(accent.a*alpha); outlinedPanel(frame,fill,border,accent); }
+        else if(sharedPlayerUi) roundedPanel(frame,{59,38,56,238},{0,0,0,0},6);
+        else { auto fill=color("dialog.background_color", {33,25,35,238}), border=color("dialog.border_color", {129,81,107,220}), accent=color("dialog.accent_color", {219,137,174,255}); fill.a=Uint8(fill.a*alpha); border.a=Uint8(border.a*alpha); accent.a=Uint8(accent.a*alpha); outlinedPanel(frame,fill,border,accent); }
         if (!name.empty()) {
             const float textX = frame.x + float(number("dialog.speaker_text_x", 0));
             const float textY = frame.y + float(number("dialog.speaker_text_y", 0));
@@ -774,8 +834,100 @@ struct Engine {
             label(name, textX + (textWidth - labelWidth) / 2.0f, textY + (textHeight - labelHeight) / 2.0f, size, col, textWidth, textHeight);
         }
     }
-    void dialogueLabel(const std::string& value, float x, float y, int size, SDL_Color col, float maxWidth, float maxHeight) {
-        label(value, x, y, size, col, maxWidth, maxHeight);
+    void dialogueLabel(const std::string& value, float x, float y, int size, SDL_Color col, float maxWidth, float maxHeight, std::optional<size_t> reveal = std::nullopt) {
+        const auto doc=dialogue_text::parse(value);
+        const auto count=std::min(doc.glyphs.size(),reveal.value_or(doc.glyphs.size()));
+        const bool rich=std::any_of(doc.glyphs.begin(),doc.glyphs.end(),[](const auto& g){return !g.styles.empty()||g.rubyId;});
+        if(!rich){std::string visible;for(size_t i=0;i<count;i++)visible+=doc.glyphs[i].text;
+            TTF_SetFontSize(font,size); const int lineHeight=int(std::lround(size*1.9));
+            const float leading=std::max(0.f,(lineHeight-TTF_GetFontHeight(font))/2.f);
+            label(visible,x,y+leading,size,col,maxWidth,maxHeight>0?std::max(1.f,maxHeight-leading):0,lineHeight);return;}
+        struct Metrics { int size,style; float width,height; bool sup,sub; };
+        const auto metrics=[&](const dialogue_text::Glyph& g){
+            double scale=1;bool sup=false,sub=false;int style=TTF_STYLE_NORMAL;
+            for(const auto& key:g.styles){
+                if(key=="bold")style|=TTF_STYLE_BOLD;if(key=="italic")style|=TTF_STYLE_ITALIC;
+                if(key=="sup")sup=true;if(key=="sub")sub=true;
+                if(dialogue_text::begins(key,"size-up-"))scale*=std::pow(1.2,std::stoi(key.substr(8)));
+                if(dialogue_text::begins(key,"size-down-"))scale/=std::pow(1.2,std::stoi(key.substr(10)));
+            }
+            const int actual=std::max(1,int(std::lround(size*scale*(sup||sub?.7:1))));
+            TTF_SetFontSize(font,actual);TTF_SetFontStyle(font,TTF_FontStyleFlags(style));
+            int w=0,h=0;TTF_GetStringSize(font,g.text.c_str(),g.text.size(),&w,&h);
+            return Metrics{actual,style,float(w),float(h),sup,sub};
+        };
+        std::vector<Metrics> measured;float biggest=float(size);bool hasRuby=false;
+        for(const auto& g:doc.glyphs){measured.push_back(metrics(g));biggest=std::max(biggest,float(measured.back().size));if(g.rubyId)hasRuby=true;}
+        const float rubyRoom=hasRuby?std::ceil(size*.6f):0, lineHeight=std::ceil(biggest*1.9f+size*.35f);
+        const float originX=x,originY=y;float cursor=x,top=y+rubyRoom;
+        const float wrap=maxWidth>0?maxWidth:float(width)-x-30;
+        SDL_Rect clip{int(x),int(y),int(std::ceil(wrap)),int(std::ceil(maxHeight))};
+        if(maxHeight>0)SDL_SetRenderClipRect(renderer,&clip);
+        const auto draw=[&](const std::string& text,float px,float py,int fontSize,int style){
+            if(text.empty())return;
+            TTF_SetFontSize(font,fontSize);TTF_SetFontStyle(font,TTF_FontStyleFlags(style));
+            auto* surface=TTF_RenderText_Blended(font,text.c_str(),text.size(),col);
+            if(!surface)throw std::runtime_error(SDL_GetError());
+            auto* texture=SDL_CreateTextureFromSurface(renderer,surface);SDL_FRect r{px,py,float(surface->w),float(surface->h)};
+            SDL_RenderTexture(renderer,texture,nullptr,&r);SDL_DestroyTexture(texture);SDL_DestroySurface(surface);
+        };
+        for(size_t i=0;i<count;){
+            const auto& first=doc.glyphs[i];
+            if(first.text=="\n"){cursor=originX;top+=lineHeight;i++;continue;}
+            size_t end=i+1; if(first.rubyId)while(end<doc.glyphs.size()&&doc.glyphs[end].rubyId==first.rubyId)end++;
+            float baseWidth=0;for(size_t j=i;j<end;j++)baseWidth+=measured[j].width;
+            int rubyWidth=0,rubyHeight=0;const int rubySize=std::max(1,int(std::lround(size*.5)));
+            if(first.rubyId){TTF_SetFontSize(font,rubySize);TTF_SetFontStyle(font,TTF_STYLE_NORMAL);TTF_GetStringSize(font,first.ruby.c_str(),first.ruby.size(),&rubyWidth,&rubyHeight);}
+            const float unitWidth=std::max(baseWidth,float(rubyWidth));
+            if(cursor>originX&&cursor+unitWidth>originX+wrap){cursor=originX;top+=lineHeight;}
+            if(maxHeight>0&&top>originY+maxHeight)break;
+            float gx=cursor+(unitWidth-baseWidth)/2;
+            for(size_t j=i;j<std::min(end,count);j++){
+                const auto& g=doc.glyphs[j];const auto m=measured[j];
+                const float gy=top+biggest-m.size+(m.sup?-size*.3f:m.sub?size*.2f:0);
+                draw(g.text,gx,gy,m.size,m.style);
+                SDL_SetRenderDrawColor(renderer,col.r,col.g,col.b,col.a);
+                for(const auto& key:g.styles){
+                    const bool left=key.size()>5&&key.substr(key.size()-5)=="-left";
+                    if(dialogue_text::begins(key,"dot-")&&g.text!=" "&&g.text!="　"){
+                        const std::vector<std::string> marks={"﹅","﹆","●","○","▲","△","◎","◉","×"};
+                        const auto mark=marks.at(size_t(key[4]-'0'));const int markSize=std::max(1,int(m.size*.4));
+                        draw(mark,gx+(m.width-markSize)/2,left?gy+m.height:gy-markSize,markSize,TTF_STYLE_NORMAL);
+                    }
+                    if(dialogue_text::begins(key,"line-")){
+                        const int kind=key[5]-'0';const float ly=left?gy:gy+m.height-2;
+                        if(kind<2){SDL_RenderLine(renderer,gx,ly,gx+m.width,ly);if(kind==1)SDL_RenderLine(renderer,gx,ly+3,gx+m.width,ly+3);}
+                        else if(kind<4){const float step=kind==2?3.f:7.f;for(float dx=0;dx<m.width;dx+=step)SDL_RenderLine(renderer,gx+dx,ly,gx+std::min(m.width,dx+step*.5f),ly);}
+                        else for(float dx=0;dx<m.width;dx+=1)SDL_RenderLine(renderer,gx+dx,ly+std::sin(dx*1.1f)*1.5f,gx+std::min(m.width,dx+1),ly+std::sin((dx+1)*1.1f)*1.5f);
+                    }
+                    if(key=="box"){SDL_FRect box{gx,gy,m.width,m.height};SDL_RenderRect(renderer,&box);}
+                }
+                gx+=m.width;
+            }
+            if(first.rubyId&&end<=count)draw(first.ruby,cursor+(unitWidth-rubyWidth)/2,first.rubyLeft?top+biggest+size*.25f:top-rubySize-2,rubySize,TTF_STYLE_NORMAL);
+            cursor+=unitWidth;i=end;
+        }
+        TTF_SetFontStyle(font,TTF_STYLE_NORMAL);
+        if(maxHeight>0)SDL_SetRenderClipRect(renderer,nullptr);
+    }
+    void roundedPanel(const SDL_FRect& rect, SDL_Color fill, SDL_Color border, float radius) {
+        const auto paint=[&](SDL_FRect box,SDL_Color color,float r){
+            if(!color.a||box.w<=0||box.h<=0)return;
+            r=std::min({r,box.w/2,box.h/2});SDL_SetRenderDrawColor(renderer,color.r,color.g,color.b,color.a);
+            for(float row=0;row<box.h;row+=1){
+                const float dy=row<r?r-row-.5f:row>=box.h-r?row-(box.h-r)+.5f:0;
+                const float inset=dy>0?r-std::sqrt(std::max(0.f,r*r-dy*dy)):0;
+                SDL_FRect band{box.x+inset,box.y+row,std::max(0.f,box.w-2*inset),std::min(1.f,box.h-row)};SDL_RenderFillRect(renderer,&band);
+            }
+        };
+        if(border.a){
+            paint({rect.x+1,rect.y+1,rect.w-2,rect.h-2},fill,std::max(0.f,radius-1));
+            const auto inset=[](float row,float height,float r){const float dy=row<r?r-row-.5f:row>=height-r?row-(height-r)+.5f:0;return dy>0?r-std::sqrt(std::max(0.f,r*r-dy*dy)):0.f;};
+            const float r=std::min({radius,rect.w/2,rect.h/2});SDL_SetRenderDrawColor(renderer,border.r,border.g,border.b,border.a);
+            for(float row=0;row<rect.h;row+=1){const float outer=inset(row,rect.h,r);const float edge=row<1||row>=rect.h-1?rect.w/2-outer:std::max(0.f,1+inset(row-1,rect.h-2,std::max(0.f,r-1))-outer);
+                SDL_FRect left{rect.x+outer,rect.y+row,edge,1},right{rect.x+rect.w-outer-edge,rect.y+row,edge,1};SDL_RenderFillRect(renderer,&left);SDL_RenderFillRect(renderer,&right);}
+        }
+        else paint(rect,fill,radius);
     }
     void outlinedPanel(const SDL_FRect& rect, SDL_Color fill, SDL_Color border, SDL_Color accent) {
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, Uint8(fill.a / 2));
@@ -908,8 +1060,13 @@ struct Engine {
     }
     bool applyUiFontFamily(const std::string& family) {
         fs::path selected = baseFontPath;
+#ifdef __APPLE__
+        if (family == "gothic") selected = systemFontPath();
+        else if (family == "mincho") selected = systemFontPath(true);
+#else
         if (family == "gothic") selected = fs::u8path("C:/Windows/Fonts/YuGothM.ttc");
         else if (family == "mincho") selected = fs::u8path("C:/Windows/Fonts/msmincho.ttc");
+#endif
         else if (family != "default") return false;
         if (selected != baseFontPath && !fs::exists(selected)) {
             selected = family == "gothic" ? fs::u8path("C:/Windows/Fonts/msgothic.ttc") : selected;
@@ -1079,8 +1236,8 @@ struct Engine {
                 else if(action=="slot-move") item["disabled"]=!hasFree || locked;
                 else if(action=="slot-delete") item["disabled"]=!ready || locked;
                 else if(action=="slot-lock") item["disabled"]=!ready;
-                if(action=="slot-delete" && deleteArmedSlotIndex==selectedSlotIndex && selectedSlotIndex>=0) item["label"]="Press Again to Delete";
-                if(action=="slot-lock" && ready) item["label"]=locked?"Unlock":"Lock";
+                if(action=="slot-delete" && deleteArmedSlotIndex==selectedSlotIndex && selectedSlotIndex>=0) item["label"]="\u3082\u3046\u4e00\u5ea6\u62bc\u3057\u3066\u6d88\u53bb";
+                if(action=="slot-lock" && ready) item["label"]=locked?"\u30ed\u30c3\u30af\u89e3\u9664":"\u30ed\u30c3\u30af";
             }
             return items;
         }
@@ -1120,7 +1277,11 @@ struct Engine {
         return (page == slotPages.end() ? 0 : page->second) * count;
     }
     int firstEmptySlot(int except = -1) const {
-        for (int index=0; index<120; ++index) if (index!=except && slotState(index)=="empty") return index;
+        int count = 8;
+        for (const auto& [id, screen] : gameScreens.at("screens").items()) if (screen.value("role",std::string{}) == "save-slots") {
+            count = screen.value("slotLayout",json::object()).value("count",8) * screen.value("slotPages",1); break;
+        }
+        for (int index=0; index<count; ++index) if (index!=except && slotState(index)=="empty") return index;
         return -1;
     }
     void writeSlotRecord(int index, const json& value) {
@@ -1367,6 +1528,13 @@ struct Engine {
         const int slotIndex = attrs.contains("data-slot-index") ? localSlot + currentSlotOffset() : localSlot;
         const json* actionItem = itemIndex >= 0 ? &items[size_t(itemIndex)] : nullptr;
         if (slotIndex >= 0) for (const auto& candidate : items) if (candidate.value("slotIndex", -1) == slotIndex) { actionItem = &candidate; break; }
+        if (node.value("tag",std::string{}) == "button" && actionItem) {
+            const auto action = attrs.value("data-action",std::string{});
+            if (action == "slot-delete" || action == "slot-lock") {
+                const auto key = buttonArtKey(actionItem->value("label",std::string{}));
+                style["background-image"] = "url(\"ui/button-art/" + key + (hovered ? "-active" : "") + ".png\")";
+            }
+        }
         if (actionItem && node.contains("slotStateStyles") && node.at("slotStateStyles").is_object()) {
             const auto state = actionItem->value("slotState",std::string("empty"));
             if (node.at("slotStateStyles").contains(state)) for (const auto& [key,value] : node.at("slotStateStyles").at(state).items()) style[key] = value;
@@ -1620,7 +1788,7 @@ struct Engine {
                     const float rowY = rect.y + float(index - begin) * rowHeight;
                     const auto& entry = dialogueHistory[size_t(index)];
                     if (!entry.first.empty()) label(entry.first, rect.x + 10 * sx, rowY + 3 * sy, std::max(12, int(14 * sy)), {170,197,240,255}, rect.w - 24 * sx, 18 * sy);
-                    label(entry.second, rect.x + 10 * sx, rowY + (entry.first.empty() ? 4 : 20) * sy, std::max(14, int(17 * sy)), {242,245,251,255}, rect.w - 24 * sx, rowHeight - 22 * sy);
+                    dialogueLabel(entry.second, rect.x + 10 * sx, rowY + (entry.first.empty() ? 4 : 20) * sy, std::max(14, int(17 * sy)), {242,245,251,255}, rect.w - 24 * sx, rowHeight - 22 * sy);
                     SDL_FRect separator{rect.x + 8 * sx, rowY + rowHeight - 1, rect.w - 16 * sx, 1};
                     SDL_SetRenderDrawColor(renderer, 212,225,247,50); SDL_RenderFillRect(renderer, &separator);
                 }
@@ -1846,12 +2014,20 @@ struct Engine {
         const auto items = controlItems();
         for (size_t i = 0; i < items.size(); ++i) {
             const auto& item = items[i]; const auto rect = playerControlRect(item); const bool active = int(i) == controlHover;
-            const auto imageName = active ? item.value("hoverImage", item.value("image", std::string{})) : item.value("image", std::string{});
+            const auto imageName = active && !item.value("hoverImage", std::string{}).empty() ? item.at("hoverImage").get<std::string>() : item.value("image", std::string{});
             if (!imageName.empty()) SDL_RenderTexture(renderer, skinImage(imageName), nullptr, &rect);
+            else if(sharedPlayerUi) roundedPanel(rect,
+                screenCssColor(item.value(active?"hoverBackgroundColor":"backgroundColor",item.value("backgroundColor",std::string{})),active?SDL_Color{40,59,71,255}:SDL_Color{16,24,32,223}),
+                screenCssColor(item.value(active?"hoverBorderColor":"borderColor",item.value("borderColor",std::string{})),active?SDL_Color{215,232,238,255}:SDL_Color{185,199,206,136}),float(item.value("borderRadius",3)));
             else outlinedPanel(rect, active ? SDL_Color{44,61,73,248} : SDL_Color{17,24,31,230}, active ? SDL_Color{220,234,241,255} : SDL_Color{135,151,160,230}, active ? SDL_Color{197,219,230,255} : SDL_Color{100,119,130,220});
             if (item.value("display", std::string{}) != "image") {
                 const auto labelText = active ? item.value("hoverLabel", item.value("label", item.value("action", std::string{}))) : item.value("label", item.value("action", std::string{}));
-                label(labelText, rect.x + 5, rect.y + (rect.h - 24) / 2, item.value("fontSize", 15), {245,247,248,255}, rect.w - 10, rect.h);
+                const int size=item.value("fontSize",15);
+                if(sharedPlayerUi){
+                    TTF_SetFontSize(font,size);TTF_SetFontStyle(font,TTF_STYLE_BOLD);int textWidth=0,textHeight=0;TTF_GetStringSize(font,labelText.c_str(),labelText.size(),&textWidth,&textHeight);
+                    const auto col=screenCssColor(item.value(active?"hoverColor":"color",item.value("color",std::string{})),{243,243,239,255});
+                    label(labelText,rect.x+(rect.w-textWidth)/2,rect.y+(rect.h-textHeight)/2,size,col,rect.w,rect.h);TTF_SetFontStyle(font,TTF_STYLE_NORMAL);
+                }else label(labelText, rect.x + 5, rect.y + (rect.h - 24) / 2, size, {245,247,248,255}, rect.w - 10, rect.h);
             }
         }
     }
@@ -1862,11 +2038,12 @@ struct Engine {
         const float dy = config.contains("dialog.y") ? float(number("dialog.y", 0)) : float(height) - dialogHeight - float(number("dialog.bottom", 26));
         SDL_FRect box{dx, dy, dialogWidth, dialogHeight};
         const auto textColor = color("dialog.text_color", {235,241,248,255});
-        const float dialogOpacity = (dialogueOpacityOverride >= 0 ? dialogueOpacityOverride : float(number("dialog.opacity", 1))) * uiSettingValues.value("ui.dialogOpacity", 1.0f);
+        const float dialogOpacity = (dialogueOpacityOverride >= 0 ? dialogueOpacityOverride : config.contains("dialog.opacity") ? std::stof(config.at("dialog.opacity")) : 1.0f) * uiSettingValues.value("ui.dialogOpacity", 1.0f);
         if (dialog) { SDL_SetTextureAlphaModFloat(dialog, dialogOpacity); SDL_RenderTexture(renderer, dialog, nullptr, &box); SDL_SetTextureAlphaModFloat(dialog, 1); }
-        else { auto fill=color("dialog.background_color", {13,20,33,232}), border=color("dialog.border_color", {112,159,201,180}), accent=color("dialog.accent_color", {100,190,255,255}); fill.a=Uint8(fill.a*dialogOpacity); border.a=Uint8(border.a*dialogOpacity); accent.a=Uint8(accent.a*dialogOpacity); outlinedPanel(box,fill,border,accent); }
-        speakerLabel(speaker, box.x + float(number("dialog.speaker_x", 90)), box.y + float(number("dialog.speaker_y", -52)), number("dialog.speaker_size", number("font.size", 24)), color("dialog.speaker_color", textColor));
-        dialogueLabel(text, box.x + float(number("dialog.text_x", 190)), box.y + float(number("dialog.text_y", 63)), number("dialog.text_size", number("font.size", 24)), textColor, float(number("dialog.text_width", 844)), float(number("dialog.text_height", 0)));
+        else if(sharedPlayerUi) roundedPanel(box,{33,25,35,Uint8(238*dialogOpacity)},{129,81,107,Uint8(255*dialogOpacity)},12);
+        else { auto fill=color("dialog.background_color", {33,25,35,238}), border=color("dialog.border_color", {129,81,107,220}), accent=color("dialog.accent_color", {219,137,174,255}); fill.a=Uint8(fill.a*dialogOpacity); border.a=Uint8(border.a*dialogOpacity); accent.a=Uint8(accent.a*dialogOpacity); outlinedPanel(box,fill,border,accent); }
+        withThemeFont(speakerFont.empty()?themeFont:speakerFont,[&] { speakerLabel(speaker, box.x + float(number("dialog.speaker_x", 90)), box.y + float(number("dialog.speaker_y", -52)), number("dialog.speaker_size", number("font.size", 24)), color("dialog.speaker_color", textColor)); });
+        withThemeFont(messageFont.empty()?themeFont:messageFont,[&] { dialogueLabel(text, box.x + float(number("dialog.text_x", 190)), box.y + float(number("dialog.text_y", 63)), number("dialog.text_size", number("font.size", 24)), textColor, float(number("dialog.text_width", 844)), float(number("dialog.text_height", 0)), dialogueRevealCount); });
         if (options.empty() && !text.empty()) label("▶", float(width) - 66, float(height) - 68, 34, {230,240,250,210}, 48);
         if (drawControls) drawPlayerControls();
         if (!options.empty()) {
@@ -1875,9 +2052,11 @@ struct Engine {
             SDL_SetRenderClipRect(renderer,&choiceClip);
             for (size_t i=0;i<options.size();++i) {
                 SDL_FRect rect=choiceRect(i); const bool active=int(i)==hovered;
-                if (active ? choiceActiveSkin : choiceSkin) SDL_RenderTexture(renderer,active ? choiceActiveSkin : choiceSkin,nullptr,&rect);
+                auto* skin=active&&choiceActiveSkin?choiceActiveSkin:choiceSkin;
+                if (skin) SDL_RenderTexture(renderer,skin,nullptr,&rect);
+                else if(sharedPlayerUi) roundedPanel(rect,active?SDL_Color{40,85,119,255}:SDL_Color{40,29,42,238},{129,81,107,255},8);
                 else outlinedPanel(rect,active ? SDL_Color{31,65,98,245} : SDL_Color{14,24,39,232},active ? SDL_Color{125,210,255,255} : SDL_Color{92,128,163,190},active ? SDL_Color{112,208,255,255} : SDL_Color{67,114,159,220});
-                label(options[i],rect.x+float(number("choice.text_x",24)),rect.y+float(number("choice.text_y",12)),number("choice.text_size",19),color("choice.text_color",{240,246,252,255}),float(number("choice.text_width",int(rect.w)-42)),float(number("choice.text_height",0)));
+        withThemeFont(choiceFont.empty()?themeFont:choiceFont,[&] { label(options[i],rect.x+float(number("choice.text_x",24)),rect.y+float(number("choice.text_y",12)),number("choice.text_size",19),color("choice.text_color",{240,246,252,255}),float(number("choice.text_width",int(rect.w)-42)),float(number("choice.text_height",0))); });
             }
             SDL_SetRenderClipRect(renderer,nullptr);
         }
@@ -2318,7 +2497,7 @@ struct Engine {
                     if (!description.empty()) label(description, transform.ox + 64 * sx, transform.oy + 112 * sy, int(21 * sy), {240,238,232,255}, std::min(560.0f, float(gameScreens.at("canvas").at("width").get<int>() - 128)) * sx, float(gameScreens.at("canvas").at("height").get<int>() - 150) * sy);
                     for (size_t i = 0; i < items.size(); ++i) {
                         const auto& item = items[i]; const auto rect = screenItemRect(item); const bool active = int(i) == screenHover;
-                        const auto imageName = active ? item.value("hoverImage", item.value("image", std::string{})) : item.value("image", std::string{});
+                        const auto imageName = active && !item.value("hoverImage", std::string{}).empty() ? item.at("hoverImage").get<std::string>() : item.value("image", std::string{});
                         if (!imageName.empty()) SDL_RenderTexture(renderer, skinImage(imageName), nullptr, &rect);
                         else outlinedPanel(rect, active ? SDL_Color{44,61,73,240} : SDL_Color{17,24,31,215}, active ? SDL_Color{205,221,230,255} : SDL_Color{135,151,160,210}, active ? SDL_Color{197,219,230,255} : SDL_Color{100,119,130,220});
                         if (item.value("display", std::string{}) != "image") label(active ? item.value("hoverLabel", item.value("label", std::string{})) : item.value("label", std::string{}), rect.x + 12 * sx, rect.y + (rect.h - 28 * sy) / 2, int(item.value("fontSize", 22) * sy), {245,247,248,255}, rect.w - 24 * sx, rect.h);
@@ -2399,6 +2578,11 @@ struct Engine {
                 SDL_DestroySurface(captured);
                 if (!saved) throw std::runtime_error("Could not save the Native save notice capture: " + utf8Path(destination) + ": " + SDL_GetError());
             }
+        }
+        if(!captureNextScreenFrame.empty()) {
+            auto* pixels=SDL_RenderReadPixels(renderer,nullptr);if(!pixels)throw std::runtime_error(SDL_GetError());
+            const bool saved=IMG_SavePNG(pixels,utf8Path(captureNextScreenFrame).c_str());SDL_DestroySurface(pixels);captureNextScreenFrame.clear();
+            if(!saved)throw std::runtime_error(SDL_GetError());
         }
         SDL_RenderPresent(renderer); SDL_Delay(8);
     }
@@ -2593,26 +2777,24 @@ struct Engine {
         rollback.committed = true;
     }
     void revealDialogueText() {
-        const double speed = std::clamp(uiSettingValues.value("ui.textSpeed",1.0),0.0,1.0);
-        const int interval = int(std::lround((1.0-speed)*48.0));
-        if (interval <= 0 || text.empty()) return;
-        const std::string complete = text;
-        text.clear(); next = false;
-        size_t end = 0;
-        while (end < complete.size()) {
-            const auto lead = static_cast<unsigned char>(complete[end]);
-            const size_t width = lead < 0x80 ? 1 : (lead & 0xe0) == 0xc0 ? 2 : (lead & 0xf0) == 0xe0 ? 3 : 4;
-            end = std::min(complete.size(), end + width);
-            text.assign(complete, 0, end);
-            const auto started = SDL_GetTicks();
-            while (SDL_GetTicks() - started < Uint64(interval)) {
-                while (!activeScreen.empty()) pump();
-                if (next) { text = complete; next = false; return; }
-                pump();
-            }
-            if (next) { text = complete; next = false; return; }
+        const double speed = std::clamp(uiSettingValues.value("ui.textSpeed",0.65),0.0,1.0);
+        const int interval = int(std::lround(60.0-speed*48.0));
+        const auto document = dialogue_text::parse(text);
+        if (document.glyphs.empty()) return;
+        next = false;
+        struct Reset { std::optional<size_t>& count; ~Reset(){count.reset();} } reset{dialogueRevealCount};
+        auto started=SDL_GetTicks();
+        size_t previousCount=0;
+        for (;;) {
+            if(!activeScreen.empty()) { const auto paused=SDL_GetTicks();while(!activeScreen.empty())pump();started+=SDL_GetTicks()-paused; }
+            const size_t count=std::min(document.glyphs.size(),size_t(1+(SDL_GetTicks()-started)/Uint64(interval)));
+            dialogueRevealCount=count;
+            if(count!=previousCount && dialogueRevealObserver)dialogueRevealObserver(count,document.glyphs.size());
+            previousCount=count;
+            pump();
+            if(next || runtime.pendingLoad.is_object()){next=false;return;}
+            if(count>=document.glyphs.size())return;
         }
-        text = complete;
     }
     float configuredAudioVolume(const std::string& type, const std::string& id) const {
         if (const auto override = audioVolumeOverrides.find(type); override != audioVolumeOverrides.end()) return override->second;
@@ -2723,7 +2905,7 @@ struct Engine {
                     if (!onlyRead || !firstVisit) { next=true; dialogueOpacityOverride=previousOpacity; return; }
                     skipActive=false;
                 }
-                revealDialogueText();
+                if(!automated)revealDialogueText();
                 if (autoPlayActive && !automated) {
                     const double speed = uiSettingValues.value("ui.autoSpeed",0.45);
                     const auto waitMs = static_cast<int64_t>(std::lround(8500.0 - std::clamp(speed,0.0,1.0)*7600.0));
@@ -2987,10 +3169,17 @@ int run(const fs::path& packagePath, const std::vector<std::string>& arguments) 
         validatePackageShape(package);
         std::string mode;
         json debug = nullptr;
+        json uiPreviewSnapshot = nullptr;
         fs::path debugStatePath;
         for (size_t index = 0; index < arguments.size(); ++index) {
             const auto& argument = arguments[index];
-            if (argument == "--headless" || argument == "--smoke" || argument == "--save-boundary-smoke" || argument == "--screen-smoke" || argument == "--screen-control-smoke" || argument == "--screen-shortcut-restart-smoke" || argument == "--screen-slot-smoke" || argument == "--screen-save-smoke" || argument == "--screen-quick-smoke" || argument == "--screen-quick-load-smoke" || argument == "--screen-render-smoke" || argument == "--screen-focus-visual-smoke" || argument == "--start-runtime-smoke" || argument == "--continue-runtime-smoke") { mode = argument; continue; }
+            if(argument=="--text-stream-smoke"){mode=argument;continue;}
+            if(argument=="--ui-preview-snapshot") {
+                if(index+1>=arguments.size())throw std::runtime_error("--ui-preview-snapshot requires a JSON filename");
+                std::ifstream snapshot(fs::u8path(arguments[++index]));if(!snapshot)throw std::runtime_error("Cannot open UI preview snapshot");snapshot>>uiPreviewSnapshot;mode=argument;continue;
+            }
+            if (argument == "--dialogue-smoke") { mode = argument; continue; }
+            if (argument == "--headless" || argument == "--smoke" || argument == "--save-boundary-smoke" || argument == "--screen-smoke" || argument == "--screen-control-smoke" || argument == "--screen-shortcut-restart-smoke" || argument == "--screen-slot-smoke" || argument == "--screen-slot-capacity-smoke" || argument == "--screen-save-smoke" || argument == "--screen-quick-smoke" || argument == "--screen-quick-load-smoke" || argument == "--screen-render-smoke" || argument == "--screen-focus-visual-smoke" || argument == "--start-runtime-smoke" || argument == "--continue-runtime-smoke") { mode = argument; continue; }
             if (argument == "--load-slot") {
                 if (index + 1 >= arguments.size()) throw std::runtime_error("Usage: --load-slot <1-120>");
                 size_t consumed = 0; const int slot = std::stoi(arguments[++index], &consumed);
@@ -3077,6 +3266,89 @@ int run(const fs::path& packagePath, const std::vector<std::string>& arguments) 
             runtime.run(program, debug);std::cout<<json{{"globals",runtime.globals},{"commands",transcript}}.dump()<<"\n";
         }else{
             Engine engine(runtime,fs::absolute(packagePath), package);
+            if(mode=="--text-stream-smoke") {
+                const char* captureRoot=std::getenv("NOVEL_SCREEN_CAPTURE_DIR");if(!captureRoot||!*captureRoot)throw std::runtime_error("NOVEL_SCREEN_CAPTURE_DIR is required");
+                const auto directory=fs::u8path(captureRoot);fs::create_directories(directory);json reports=json::array();
+                engine.activeScreen.clear();engine.storyActive=true;engine.uiSettingValues["ui.textSpeed"]=1.0;
+                runtime.start=[](){};runtime.choice=[](const std::string&,const std::vector<std::string>&){return size_t(0);};
+                runtime.command=[&](const std::string& name,const json& args){
+                    if(name!="say"||reports.size()>=2)return;
+                    const bool interrupt=reports.size()==1;engine.text=runtime.interpolate(args.at(1));engine.speaker.clear();engine.next=false;
+                    json counts=json::array();const auto started=SDL_GetTicks();bool middle=false,cancelled=false;
+                    engine.dialogueRevealObserver=[&](size_t count,size_t total){
+                        counts.push_back({{"count",count},{"elapsed",SDL_GetTicks()-started}});
+                        if(count==1)engine.captureNextScreenFrame=directory/(interrupt?"native-cancel-start.png":"native-stream-start.png");
+                        if(!middle&&count>=total/2){middle=true;engine.captureNextScreenFrame=directory/(interrupt?"native-cancel-middle.png":"native-stream-middle.png");}
+                        if(count==total)engine.captureNextScreenFrame=directory/"native-stream-end.png";
+                        if(interrupt&&!cancelled&&count>=3){cancelled=true;SDL_Event event{};event.type=SDL_EVENT_MOUSE_BUTTON_DOWN;event.button.button=SDL_BUTTON_LEFT;event.button.x=float(engine.number("dialog.x",48)+20);event.button.y=float(engine.number("dialog.y",500)+100);SDL_PushEvent(&event);}
+                    };
+                    engine.revealDialogueText();engine.dialogueRevealObserver={};
+                    const auto elapsed=SDL_GetTicks()-started;
+                    reports.push_back({{"counts",counts},{"elapsed",elapsed},{"total",dialogue_text::parse(engine.text).glyphs.size()},{"interrupted",cancelled},{"advancePending",engine.next},{"text",engine.text},{"revealReset",!engine.dialogueRevealCount.has_value()}});
+                    engine.captureNextScreenFrame=directory/(interrupt?"native-cancel-full.png":"native-stream-complete.png");engine.pump();
+                };
+                runtime.run(program,debug);std::cout<<reports.dump()<<"\n";return 0;
+            }
+            if(mode=="--ui-preview-snapshot") {
+                const char* captureRoot=std::getenv("NOVEL_SCREEN_CAPTURE_DIR");if(!captureRoot||!*captureRoot)throw std::runtime_error("NOVEL_SCREEN_CAPTURE_DIR is required");
+                const auto directory=fs::u8path(captureRoot);fs::create_directories(directory);
+                const auto file=uiPreviewSnapshot.value("file",package.value("source",std::string{}));
+                if(package.at("files").contains(file))runtime.program=runtime.load(file);
+                auto state=uiPreviewSnapshot.at("state");
+                auto actors=json::array();for(const auto& actor:state.value("characters",json::object()))if(actor.value("visible",true))actors.push_back(actor);state["characters"]=actors;
+                auto images=json::array();for(const auto& image:state.value("images",json::object()))images.push_back(image);state["images"]=images;
+                state["audio"]=json::object();
+                if(!uiPreviewSnapshot.value("dialogOpacityExplicit",false))state["ui"]["dialogOpacity"]=engine.config.contains("dialog.opacity")?std::stof(engine.config["dialog.opacity"]):1.f;
+                engine.restorePresentation(state);engine.speaker=uiPreviewSnapshot.value("speaker",std::string{});engine.text=uiPreviewSnapshot.value("text",std::string{});
+                engine.options=uiPreviewSnapshot.value("choices",std::vector<std::string>{});engine.hovered=engine.options.empty()?-1:0;engine.activeScreen.clear();engine.storyActive=true;
+                engine.pump();SDL_SetRenderDrawColor(engine.renderer,24,27,38,255);SDL_RenderClear(engine.renderer);
+                engine.renderBackground();for(const auto* sprite:native_player::spritesByVisualOrder(engine.characters))engine.sprite(*sprite);for(const auto* sprite:native_player::spritesByVisualOrder(engine.images))engine.sprite(*sprite);
+                if(engine.number("ui.bottom_fog",1))engine.bottomFog();engine.controlHover=uiPreviewSnapshot.value("controlHover",-1);engine.drawDialogueLayer();
+                auto* pixels=SDL_RenderReadPixels(engine.renderer,nullptr);if(!pixels)throw std::runtime_error(SDL_GetError());const auto target=directory/"native-ui-preview.png";
+                const bool saved=IMG_SavePNG(pixels,utf8Path(target).c_str());SDL_DestroySurface(pixels);if(!saved)throw std::runtime_error(SDL_GetError());
+                std::cout<<json{{"text",engine.text},{"speaker",engine.speaker},{"choices",engine.options},{"sharedPlayerUi",engine.sharedPlayerUi},{"opacity",engine.config["dialog.opacity"]}}.dump()<<"\n";return 0;
+            }
+            if (mode == "--dialogue-smoke") {
+                const char* captureRoot=std::getenv("NOVEL_SCREEN_CAPTURE_DIR");
+                if(!captureRoot||!*captureRoot)throw std::runtime_error("NOVEL_SCREEN_CAPTURE_DIR is required for --dialogue-smoke");
+                const auto directory=fs::u8path(captureRoot);fs::create_directories(directory);
+                json lines=json::array();engine.automated=true;engine.activeScreen.clear();engine.storyActive=true;
+                runtime.start=[](){};
+                runtime.choice=[](const std::string&,const std::vector<std::string>&){return size_t(0);};
+                runtime.command=[&](const std::string& name,const json& args){
+                    if(name!="say")return;
+                    engine.speaker=args.at(0).get<std::string>();engine.text=runtime.interpolate(args.at(1));
+                    if(engine.speaker=="narrator"||engine.speaker=="none")engine.speaker.clear();
+                    else { const auto actor=runtime.get(engine.speaker); if(actor.is_object()&&actor.contains("name"))engine.speaker=actor.at("name").get<std::string>(); }
+                    const auto doc=dialogue_text::parse(engine.text);json glyphs=json::array();
+                    for(const auto& glyph:doc.glyphs){json item={{"text",glyph.text},{"styles",glyph.styles}};if(glyph.rubyId){item["ruby"]=glyph.ruby;item["rubyId"]=glyph.rubyId;item["rubyLeft"]=glyph.rubyLeft;}glyphs.push_back(item);}
+                    const auto capture="dialogue-"+std::to_string(lines.size())+".png";
+                    SDL_SetRenderDrawColor(engine.renderer,24,27,38,255);SDL_RenderClear(engine.renderer);
+                    engine.drawDialogueLayer(false);
+                    auto* pixels=SDL_RenderReadPixels(engine.renderer,nullptr);
+                    if(!pixels)throw std::runtime_error(SDL_GetError());
+                    const bool captured=IMG_SavePNG(pixels,utf8Path(directory/capture).c_str());SDL_DestroySurface(pixels);
+                    if(!captured)throw std::runtime_error(SDL_GetError());
+                    engine.uiSettingValues["ui.textSpeed"]=.95;engine.next=false;
+                    engine.revealDialogueText();
+                    if(engine.dialogueRevealCount||engine.text!=runtime.interpolate(args.at(1)))throw std::runtime_error("Dialogue reveal changed the source text");
+                    lines.push_back({{"text",doc.text},{"glyphs",glyphs},{"issues",doc.issues},{"capture",capture}});
+                };
+                runtime.run(program,debug);std::cout<<lines.dump()<<"\n";return 0;
+            }
+            if (mode == "--screen-slot-capacity-smoke") {
+                const auto id = engine.screenForRole("save-slots");
+                if (id.empty()) throw std::runtime_error("Missing save screen");
+                const auto screen = engine.gameScreens.at("screens").at(id);
+                const int capacity = screen.at("slotLayout").at("count").get<int>() * screen.value("slotPages",1);
+                const json saved = {{"version",1},{"saveId",engine.gameScreens.value("saveId",std::string{})},{"file","main.tds"},{"scene","main"},{"line",1},{"variables",json::object()}};
+                for (int index=0; index<capacity; ++index) engine.writeSlotRecord(index,saved);
+                const bool bounded = engine.firstEmptySlot() == -1;
+                fs::remove(engine.slotPath(capacity-1));
+                const bool reopened = engine.firstEmptySlot() == capacity-1;
+                std::cout << json{{"capacity",capacity},{"fullIsBounded",bounded},{"lastSlotReopens",reopened}}.dump() << "\n";
+                return bounded && reopened ? 0 : 1;
+            }
             if (mode == "--smoke") {
                 runtime.functionCallDepth = 1;
                 const bool slotBlocked = !engine.saveSlot(0);
@@ -3805,7 +4077,7 @@ int run(const fs::path& packagePath, const std::vector<std::string>& arguments) 
             };
             runtime.start=[&](){
                 if(engine.automated) return;
-            if(engine.gameScreens.empty()) throw std::runtime_error("start()を使うには開始画面を設定してください");
+            if(engine.gameScreens.empty()) throw std::runtime_error("screen title を使うには開始画面を設定してください");
                 engine.titleStarted=false;
                 if (mode == "--start-runtime-smoke" || mode == "--continue-runtime-smoke") {
                     engine.activeScreen = engine.gameScreens.at("initial").get<std::string>();

@@ -15,6 +15,7 @@ const minimap = document.querySelector('#minimap');
 const minimapContent = document.querySelector('#minimap-content');
 const minimapViewport = document.querySelector('#minimap-viewport');
 const editorTabs = document.querySelector('#editor-tabs');
+let startupRestoreCancelled = false;
 const assetDocumentViewer = document.querySelector('#asset-document-viewer');
 const assetDocumentKind = document.querySelector('#asset-document-kind');
 const assetDocumentPath = document.querySelector('#asset-document-path');
@@ -338,7 +339,7 @@ function highlightSource(source) {
   }
 
   const significant = tokens.filter((token) => token.kind !== 'space' && token.kind !== 'comment');
-  const keywords = new Set(['scene', 'asset', 'character', 'pose', 'struct', 'say', 'bg', 'bgm', 'char', 'show', 'at', 'hide', 'clear', 'play', 'wait', 'effect', 'const', 'global', 'set', 'unset', 'if', 'elif', 'else', 'and', 'or', 'not', 'for', 'from', 'to', 'step', 'while', 'parallel', 'choice', 'fn', 'return', 'goto', 'include']);
+  const keywords = new Set(['scene', 'asset', 'character', 'pose', 'struct', 'say', 'bg', 'bgm', 'char', 'show', 'at', 'hide', 'clear', 'play', 'wait', 'effect', 'const', 'global', 'set', 'unset', 'if', 'elif', 'else', 'and', 'or', 'not', 'for', 'from', 'to', 'step', 'while', 'parallel', 'choice', 'fn', 'return', 'goto', 'include', 'screen']);
   const types = new Set(['int', 'float', 'str', 'none', 'dict']);
   const builtins = new Set(['narrator', 'left', 'center', 'right', 'far_left', 'far_right', 'fade', 'black', 'white', 'async', 'blocking', 'voice', 'video', 'image', 'se']);
   for (const token of significant) {
@@ -409,7 +410,7 @@ function highlightSource(source) {
 }
 function updateHighlight() { if (!highlight) return; highlight.innerHTML = highlightSource(editor.value); }
 
-const KEYWORDS = ['scene', 'asset', 'character', 'pose', 'struct', 'int', 'float', 'str', 'dict', 'const', 'global', 'say', 'bg', 'bgm', 'show', 'hide', 'clear', 'play', 'wait', 'effect', 'set', 'unset', 'if', 'elif', 'else', 'and', 'or', 'not', 'for', 'while', 'parallel', 'choice', 'fn', 'return', 'goto', 'include'];
+const KEYWORDS = ['scene', 'asset', 'character', 'pose', 'struct', 'int', 'float', 'str', 'dict', 'const', 'global', 'say', 'bg', 'bgm', 'show', 'hide', 'clear', 'play', 'wait', 'effect', 'set', 'unset', 'if', 'elif', 'else', 'and', 'or', 'not', 'for', 'while', 'parallel', 'choice', 'fn', 'return', 'goto', 'include', 'screen'];
 
 let statusResetTimer = null;
 let validationErrorStack = [];
@@ -1026,10 +1027,12 @@ function completionContext() {
   const line = source.slice(lineStart, end);
   const quotedGotoPath = /^\s*goto\s+"/.test(line);
   const quotedIncludePath = /^\s*include\s+"/.test(line);
+  const unquotedIncludePath = /^\s*include\s+[^\s"]*$/.test(line);
   if ((line.split('"').length - 1) % 2 && !quotedGotoPath && !quotedIncludePath) return null;
 
   let start = end;
   if (quotedGotoPath || quotedIncludePath) start = lineStart + line.indexOf('"') + 1;
+  else if (unquotedIncludePath) start = lineStart + /^\s*include\s+/.exec(line)[0].length;
   else while (start > lineStart && !/[\s{}"=:><!+\-.]/.test(source[start - 1])) start--;
   const hyphenatedPositionPrefix = /(?:^|\s)(far-(?:left|right)?)$/.exec(line);
   if (hyphenatedPositionPrefix) start = lineStart + hyphenatedPositionPrefix.index + hyphenatedPositionPrefix[0].search(/far-/);
@@ -1041,12 +1044,14 @@ function completionContext() {
     const lineEnd = newline < 0 ? source.length : newline;
     const closingQuote = source.indexOf('"', end);
     replaceEnd = closingQuote >= 0 && closingQuote < lineEnd ? closingQuote : lineEnd;
+  } else if (unquotedIncludePath) {
+    while (replaceEnd < source.length && !/\s/.test(source[replaceEnd])) replaceEnd++;
   } else {
     while (replaceEnd < source.length && !/[\s{}"=:><!+\-.]/.test(source[replaceEnd])) replaceEnd++;
   }
   const prefix = source.slice(start, end);
   const words = quotedIncludePath ? ['include'] : source.slice(lineStart, start).trim().split(/\s+/).filter(Boolean);
-  return { start, end, replaceEnd, prefix, words, line, quotedIncludePath };
+  return { start, end, replaceEnd, prefix, words, line, quotedIncludePath, unquotedIncludePath };
 }
 
 async function loadStandardLibraryModules() {
@@ -1127,8 +1132,9 @@ function currentFileFunctionNames() {
 function candidatesFor(context) {
   const [command, ...args] = context.words;
   if (!command) return KEYWORDS;
-  if (command === 'include' && context.quotedIncludePath) {
-    return [...new Set([...sceneNames, ...standardLibraryModules.map((module) => module.path)])];
+  if (command === 'screen' && args.length === 0) return ['title'];
+  if (command === 'include' && (context.quotedIncludePath || context.unquotedIncludePath)) {
+    return [...new Set(['std*', ...sceneNames, ...standardLibraryModules.map((module) => module.path)])];
   }
   const visibleVariables = completionVariableDeclarations(context);
 
@@ -1240,14 +1246,19 @@ async function updateSuggestions() {
     if (refreshId !== suggestionRefreshId) return;
     sceneNames = sceneData.scenes || [];
     setKnownVariableData(variableData);
-    if (/^\s*include\s+"/.test(editor.value.slice(editor.value.lastIndexOf('\n', editor.selectionStart - 1) + 1, editor.selectionStart))
-      || [...editor.value.matchAll(/^\s*include\s+"([^"]+)"\s+as\s+/gm)].some(([, includePath]) => includePath.startsWith('std/'))) {
+    if (/^\s*include\s+/.test(editor.value.slice(editor.value.lastIndexOf('\n', editor.selectionStart - 1) + 1, editor.selectionStart))
+      || /^\s*include\s+"?std(?:\/|[ \t]*\*)/m.test(editor.value)) {
       try { await loadStandardLibraryModules(); } catch { /* Standard-library completions are optional when unavailable. */ }
       if (refreshId !== suggestionRefreshId) return;
     }
-    const aliases = [...editor.value.matchAll(/^\s*include\s+"([^"]+)"\s+as\s+([A-Za-z_][A-Za-z0-9_]*)/gm)];
-    includedFunctionNames = (await Promise.all(aliases.map(async ([, includePath, alias]) => {
-      const normalizedPath = includePath.replaceAll('\\', '/');
+    const aliases = [...editor.value.matchAll(/^[ \t]*include[ \t]+(?:"([^"\n]+)"|(std[ \t]*\*|[^\s"]+))(?:[ \t]+as[ \t]+([A-Za-z_][A-Za-z0-9_]*))?/gm)]
+      .flatMap(([, quoted, unquoted, alias]) => {
+        const includePath = (quoted || unquoted).replaceAll('\\', '/');
+        if (/^std[ \t]*\*$/.test(includePath)) return standardLibraryModules.map(module => ({ path: module.path, alias: module.path.split('/').pop().replace(/\.tds$/i, '') }));
+        return [{ path: includePath, alias: alias || includePath.split('/').pop().replace(/\.tds$/i, '') }];
+      });
+    includedFunctionNames = (await Promise.all(aliases.map(async ({ path: includePath, alias }) => {
+      const normalizedPath = /\.tds$/i.test(includePath) ? includePath : `${includePath}.tds`;
       const standardModule = standardLibraryModules.find(module => module.path === normalizedPath);
       if (standardModule) return standardModule.functions.map(name => `${alias}.${name}()`);
       const file = sceneNames.find(name => name.replaceAll('\\', '/') === normalizedPath);
@@ -1997,7 +2008,7 @@ async function openAssetDocument(name) {
   if (!mediaKind) throw Error('Editor内で開ける画像・音声・動画ファイルではありません');
   const url = assetDocumentUrl(normalized);
   if (activeAssetDocument === normalized) return true;
-  if (sceneName.value && sceneName.value !== normalized && isDirty) await saveScene();
+  if (sceneName.value && sceneName.value !== normalized && !(await saveBeforeDocumentChange())) return false;
   if (navigationSequence !== documentNavigationSequence) return false;
   clearAssetDocumentView();
   activeSettingDocument = '';
@@ -2025,7 +2036,7 @@ async function openAssetDocument(name) {
   assetDocumentAudio.hidden = true;
   if (!openTabs.includes(normalized)) openTabs.push(normalized);
   renderEditorTabs(normalized);
-  result.textContent = '';
+  result.textContent = ''; 
   if (mediaKind === 'image') {
     assetDocumentImage.alt = normalized;
     assetDocumentImage.onload = () => {
@@ -2069,13 +2080,21 @@ async function openAssetDocument(name) {
   return true;
 }
 
+async function saveBeforeDocumentChange() {
+  if (!isDirty) return true;
+  await saveScene();
+  // A save can finish while the user continues typing. Keep that buffer open.
+  return !isDirty;
+}
+
 async function openScene(name) {
   const navigationSequence = ++documentNavigationSequence;
   if (isStandardLibraryPath(name)) return openStandardLibraryFile(name);
-  if (sceneName?.value && sceneName.value !== name && isDirty) await saveScene();
+  if (sceneName?.value && sceneName.value !== name && !(await saveBeforeDocumentChange())) return false;
   if (navigationSequence !== documentNavigationSequence) return false;
+  const sourceBeforeRead = editor.value;
   const scene = await request(`/api/scene?name=${encodeURIComponent(name)}`);
-  if (navigationSequence !== documentNavigationSequence) return false;
+  if (navigationSequence !== documentNavigationSequence || editor.value !== sourceBeforeRead) return false;
   clearAssetDocumentView();
   activeSettingDocument = '';
   activeStandardLibraryDocument = '';
@@ -2091,7 +2110,7 @@ async function openScene(name) {
   updateDirtyState(false);
   updateLineNumbers();
   updateHighlight();
-result.textContent = '';
+result.textContent = ''; 
   setStatus(`${scene.name} を開きました`, 'ok');
   renderEditorTabs(scene.name);
   showFileInfo(scene.name).catch(() => {});
@@ -2102,10 +2121,11 @@ result.textContent = '';
 async function openStandardLibraryFile(name) {
   const navigationSequence = ++documentNavigationSequence;
   if (!isStandardLibraryPath(name)) throw Error('Standard Libraryのパスが不正です。');
-  if (sceneName?.value && sceneName.value !== name && isDirty && !activeStandardLibraryDocument) await saveScene();
+  if (sceneName?.value && sceneName.value !== name && !activeStandardLibraryDocument && !(await saveBeforeDocumentChange())) return false;
   if (navigationSequence !== documentNavigationSequence) return false;
+  const sourceBeforeRead = editor.value;
   const file = await request(`/api/standard-library-file?name=${encodeURIComponent(name)}`);
-  if (navigationSequence !== documentNavigationSequence) return false;
+  if (navigationSequence !== documentNavigationSequence || editor.value !== sourceBeforeRead) return false;
   clearAssetDocumentView();
   activeSettingDocument = '';
   activeStandardLibraryDocument = file.name;
@@ -2122,7 +2142,7 @@ async function openStandardLibraryFile(name) {
   updateDirtyState(false);
   updateLineNumbers();
   updateHighlight();
-  result.textContent = '';
+  result.textContent = ''; 
   hideSuggestions();
   setStatus(`${file.name} · Standard Library (read-only)`);
   renderEditorTabs(file.name);
@@ -2131,10 +2151,11 @@ async function openStandardLibraryFile(name) {
 
 async function openSettingFile(name) {
   const navigationSequence = ++documentNavigationSequence;
-  if (sceneName?.value && sceneName.value !== name && isDirty) await saveScene();
+  if (sceneName?.value && sceneName.value !== name && !(await saveBeforeDocumentChange())) return false;
   if (navigationSequence !== documentNavigationSequence) return false;
+  const sourceBeforeRead = editor.value;
   const file = await request(`/api/setting-file?name=${encodeURIComponent(name)}`);
-  if (navigationSequence !== documentNavigationSequence) return false;
+  if (navigationSequence !== documentNavigationSequence || editor.value !== sourceBeforeRead) return false;
   clearAssetDocumentView();
   activeSettingDocument = file.name;
   if (!openTabs.includes(file.name)) openTabs.push(file.name);
@@ -2148,7 +2169,7 @@ async function openSettingFile(name) {
   updateLineNumbers();
   updateHighlight();
   renderEditorTabs(file.name);
-  result.textContent = '';
+  result.textContent = ''; 
   hideSuggestions();
   setStatus(`${file.name} を開きました`);
   return true;
@@ -2257,6 +2278,49 @@ function showPersistentBuildWarnings(entries) {
   close.focus();
 }
 
+const tabStripControllers = new WeakMap();
+function updateTabStrip(strip) {
+  let controller = tabStripControllers.get(strip);
+  if (!controller) {
+    const previous = document.createElement('button');
+    const next = document.createElement('button');
+    for (const [button, label, symbol] of [[previous, '前のタブを表示', '‹'], [next, '次のタブを表示', '›']]) {
+      button.type = 'button'; button.className = 'tab-scroll'; button.hidden = true;
+      button.setAttribute('aria-label', label); button.title = label; button.textContent = symbol;
+    }
+    strip.before(previous); strip.after(next);
+    const update = (reveal = false) => {
+      const available = strip.clientWidth + previous.offsetWidth + next.offsetWidth;
+      const minimum = [...strip.children].reduce((total, tab) => total + parseFloat(getComputedStyle(tab).minWidth), 0);
+      const overflow = minimum > available + 1;
+      previous.hidden = next.hidden = !overflow;
+      if (reveal) {
+        const active = strip.querySelector('.editor-tab.active');
+        if (active) {
+          const viewport = strip.getBoundingClientRect(), bounds = active.getBoundingClientRect();
+          if (bounds.left < viewport.left) strip.scrollLeft -= viewport.left - bounds.left;
+          else if (bounds.right > viewport.right) strip.scrollLeft += bounds.right - viewport.right;
+        }
+      }
+      previous.disabled = strip.scrollLeft <= 1;
+      next.disabled = strip.scrollLeft >= strip.scrollWidth - strip.clientWidth - 1;
+    };
+    previous.addEventListener('click', () => strip.scrollBy({ left:-Math.max(80, strip.clientWidth * .7) }));
+    next.addEventListener('click', () => strip.scrollBy({ left:Math.max(80, strip.clientWidth * .7) }));
+    strip.addEventListener('scroll', () => update());
+    strip.addEventListener('wheel', event => {
+      if (event.ctrlKey || strip.scrollWidth <= strip.clientWidth) return;
+      event.preventDefault(); strip.scrollLeft += event.deltaX || event.deltaY;
+    }, { passive:false });
+    let resizeFrame = 0;
+    const observer = new ResizeObserver(() => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(() => update(true)); });
+    observer.observe(strip);
+    controller = { update, observer };
+    tabStripControllers.set(strip, controller);
+  }
+  requestAnimationFrame(() => controller.update(true));
+}
+
 function renderEditorTabs(activeName = activeAssetDocument || sceneName?.value) {
   if (!editorTabs) return;
   editorTabs.replaceChildren(...openTabs.map((name) => {
@@ -2285,13 +2349,10 @@ function renderEditorTabs(activeName = activeAssetDocument || sceneName?.value) 
       if (name === activeName) {
         const next = openTabs[index] || openTabs[index - 1];
         if (next) await openEditorDocument(next); else {
-          clearAssetDocumentView();
-          if (splitTabs.length) clearLeftEditor();
-          else if (sceneName.value && !sceneName.value.startsWith('asset/')) await openEditorDocument(sceneName.value);
-          else {
-            activeSettingDocument = ''; activeStandardLibraryDocument = '';
-            sceneName.value = ''; editor.value = ''; editor.readOnly = false; clearEditorHistory(); updateLineNumbers(); updateHighlight(); updateDirtyState(false);
-          }
+          startupRestoreCancelled = true;
+          documentNavigationSequence++;
+          localStorage.removeItem(lastSceneKey());
+          clearLeftEditor();
         }
       }
       await normalizeSplitPanes();
@@ -2300,6 +2361,7 @@ function renderEditorTabs(activeName = activeAssetDocument || sceneName?.value) 
     });
     tab.append(close); return tab;
   }));
+  updateTabStrip(editorTabs);
 }
 
 const FORMAT_CURSOR_MARKER = '\uE000NOVEL_EDITOR_CURSOR\uE001';
@@ -2570,7 +2632,8 @@ async function saveScene() {
   const name = sceneName.value;
   const submittedSource = editor.value;
   const expectedRevision = sceneRevision;
-  const saved = await request('/api/scene', {
+  let saved;
+  saved = await request('/api/scene', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, source: submittedSource, ...(expectedRevision ? { expectedRevision } : {}) }),
@@ -2819,7 +2882,7 @@ if (fileInfoBase && typeof fileInfoBase === 'object') {
 
 function scheduleValidation() {
   clearTimeout(validationTimer);
-  if (activeSettingDocument) { result.textContent = ''; return; }
+  if (activeSettingDocument) { result.textContent = '';  return; }
   validationTimer = setTimeout(() => validate().catch(showError), 1000);
 }
 
@@ -2874,7 +2937,7 @@ function fileReferenceAtEvent(event) {
   const { sourceLine, column } = location;
   const definitions = [
     { kind: 'asset', pattern: /^\s*(?:asset\s+(?:bg|bgm|se|voice|video|image|char)\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*|pose\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*)"((?:\\.|[^"\\])*)"/i },
-    { kind: 'include', pattern: /^\s*include\s+"((?:\\.|[^"\\])*)"/i },
+    { kind: 'include', pattern: /^\s*include\s+(?:"((?:\\.|[^"\\])*)"|(std[ \t]*\*|[A-Za-z0-9_./\\-]+))/i },
     { kind: 'goto', pattern: /^\s*goto\s+(?:"((?:\\.|[^"\\])*)"|([A-Za-z0-9_./\\-]+))/i },
   ];
   for (const { kind, pattern } of definitions) {
@@ -2887,18 +2950,40 @@ function fileReferenceAtEvent(event) {
     if (column < start - 1 || column > start + rawPath.length) continue;
     const matchesSceneFile = kind === 'goto' && sceneNames.some(file => file === rawPath || file.replace(/\.tds$/i, '') === rawPath);
     if (kind === 'goto' && quotedPath === undefined && !rawPath.includes('/') && !/\.tds$/i.test(rawPath) && !matchesSceneFile) continue;
-    return { kind, path: rawPath.replaceAll('\\', '/'), rawPath };
+    const normalizedPath = kind === 'include' && /^std[ \t]*\*$/.test(rawPath) ? 'std*' : rawPath.replaceAll('\\', '/');
+    return { kind, path: normalizedPath, rawPath };
   }
   return null;
 }
-async function openFileReference(reference) {
+async function openFileReference(reference, event) {
+  if (reference.kind === 'include' && reference.path === 'std*') {
+    const modules = await loadStandardLibraryModules();
+    variableTooltip.replaceChildren();
+    const title = document.createElement('strong');
+    title.className = 'variable-tooltip-title';
+    title.textContent = '標準ライブラリ — 開くファイルを選択';
+    variableTooltip.append(title);
+    for (const module of modules) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'variable-tooltip-location';
+      button.textContent = module.path;
+      button.addEventListener('click', () => openStandardLibraryFile(module.path).then(hideVariableTooltip).catch(showError));
+      variableTooltip.append(button);
+    }
+    variableTooltip.style.left = `${Math.max(8, Math.min((event?.clientX || 8) + 14, window.innerWidth - 360))}px`;
+    variableTooltip.style.top = `${Math.max(8, Math.min((event?.clientY || 8) + 14, window.innerHeight - 240))}px`;
+    variableTooltip.hidden = false;
+    return;
+  }
   if (reference.kind === 'asset') {
     if (assetMediaKind(reference.path)) return openAssetDocument(reference.path);
     setStatus('このasset formatはEditor内でPreviewできません', 'warning');
     return;
   }
-  if (isStandardLibraryPath(reference.path)) return openStandardLibraryFile(reference.path);
-  return openScene(reference.path);
+  const file = /\.tds$/i.test(reference.path) ? reference.path : `${reference.path}.tds`;
+  if (isStandardLibraryPath(file)) return openStandardLibraryFile(file);
+  return openScene(file);
 }
 function showGotoMenu(event) {
   const target = gotoAtEvent(event);
@@ -3044,7 +3129,7 @@ function showEditorContextMenu(event) {
       const label = fileReference.kind === 'include' ? 'include先を開く'
         : fileReference.kind === 'goto' ? '遷移ファイルを開く'
           : mediaKind === 'image' ? 'Open Image in Editor' : 'Open Media in Editor';
-      addItem(label, '', () => openFileReference(fileReference));
+      addItem(label, '', () => openFileReference(fileReference, event));
     }
     addItem('相対パスをコピー', '', () => copyText(fileReference.path));
     hasNavigation = true;
@@ -3111,6 +3196,7 @@ function clearLeftEditor() {
   activeStandardLibraryDocument = '';
   editor.readOnly = false;
   sceneName.value = '';
+  sceneRevision = '';
   editor.value = '';
   clearEditorHistory();
   updateLineNumbers();
@@ -3143,6 +3229,7 @@ function renderSplitTabs() {
     tab.append(select, move, close);
     return tab;
   }));
+  updateTabStrip(splitTabsElement);
 }
 function canActivateSplit(name) {
   const api = splitFrame?.contentWindow?.novelEditorApi;
@@ -3155,7 +3242,7 @@ function openSplitScene(name, skipDirtyCheck = false) {
   if (!splitTabs.includes(name)) splitTabs.push(name);
   activeSplitScene = name;
   renderSplitTabs();
-  splitFrame.src = `/?embedded=1&scene=${encodeURIComponent(name)}`;
+  splitFrame.src = `/index.html?embedded=1&scene=${encodeURIComponent(name)}`;
   splitGroup.hidden = false;
   editorPanel?.classList.add('is-split');
   localStorage.setItem('novel-editor-split-scene', name);
@@ -3173,7 +3260,7 @@ function closeSplit(skipDirtyCheck = false) {
 }
 async function moveTabToRight(name) {
   if (!name || !canMoveTabToRight(name) || !canActivateSplit(name)) return false;
-  if (name === sceneName.value && isDirty) await saveScene();
+  if (name === sceneName.value && !(await saveBeforeDocumentChange())) return false;
   const index = openTabs.indexOf(name);
   if (!splitTabs.includes(name)) splitTabs.push(name);
   openSplitScene(name, true);
@@ -3341,7 +3428,9 @@ async function runNativeTestSuite() {
   await saveAllScenes();
   return runNativeTool('test', 'Build and run all tests');
 }
-function createNewSceneDraft() {
+async function createNewSceneDraft() {
+  const navigationSequence = ++documentNavigationSequence;
+  if (!(await saveBeforeDocumentChange()) || navigationSequence !== documentNavigationSequence) return false;
   const baseName = 'chapter-new';
   let suffix = 1;
   let name = `${baseName}.tds`;
@@ -3349,8 +3438,15 @@ function createNewSceneDraft() {
     suffix++;
     name = `${baseName}-${suffix}.tds`;
   }
+  clearAssetDocumentView();
+  activeSettingDocument = '';
+  activeStandardLibraryDocument = '';
+  editor.readOnly = false;
+  sceneRevision = '';
   sceneName.value = name;
   editor.value = `# ${name}\n\n`;
+  if (!openTabs.includes(name)) openTabs.push(name);
+  renderEditorTabs(name);
   clearEditorHistory();
   updateLineNumbers();
   updateHighlight();
@@ -3358,8 +3454,9 @@ function createNewSceneDraft() {
   scheduleValidation();
   editor.focus();
   setStatus('\u65b0\u3057\u3044\u30b7\u30fc\u30f3\u3092\u4f5c\u6210\u3057\u307e\u3057\u305f');
+  return true;
 }
-document.querySelector('#new-scene')?.addEventListener('click', createNewSceneDraft);
+document.querySelector('#new-scene')?.addEventListener('click', () => createNewSceneDraft().catch(showError));
 editor.addEventListener('input', () => {
   editorFindScope = null;
   editorFindSelectionCandidate = null;
@@ -3395,7 +3492,16 @@ editor.addEventListener('drop', (event) => {
   event.preventDefault();
   insertFormattedExternalText(dropped);
 });
+// IME updates bypass ordinary beforeinput snapshots. Keep the state before
+// composition so one undo removes the complete committed conversion.
+editor.addEventListener('compositionstart', () => rememberUndo());
 editor.addEventListener('beforeinput', (event) => {
+  if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+    event.preventDefault();
+    const redo = event.inputType === 'historyRedo';
+    restoreEditorHistory(redo ? redoStack : undoStack, redo ? undoStack : redoStack);
+    return;
+  }
   if (event.isComposing) return;
   if (event.inputType === 'insertText' && event.data === '}' && editor.selectionStart === editor.selectionEnd) {
     const caret = editor.selectionStart;
@@ -3663,7 +3769,11 @@ editor.addEventListener('keyup', scheduleCaretReveal);
 editor.addEventListener('click', scheduleCaretReveal);
 editor.addEventListener('select', scheduleCaretReveal);
 document.addEventListener('selectionchange', () => { if (document.activeElement === editor) scheduleCaretReveal(); });
-const editorViewportObserver = new ResizeObserver(() => { updateHorizontalScrollbar(); scheduleCaretReveal(); });
+let editorViewportResizeFrame = 0;
+const editorViewportObserver = new ResizeObserver(() => {
+  cancelAnimationFrame(editorViewportResizeFrame);
+  editorViewportResizeFrame = requestAnimationFrame(() => { updateHorizontalScrollbar(); scheduleCaretReveal(); });
+});
 editorViewportObserver.observe(editor);
 editor.addEventListener('scroll', () => { lineNumbers.scrollTop = editor.scrollTop; if (highlight) { highlight.scrollTop = editor.scrollTop; highlight.scrollLeft = editor.scrollLeft; } updateMiniMap(); updateSuggestions(); updateHorizontalScrollbar(); });
 editor.addEventListener('scroll', () => { editorFindHighlights.scrollTop = editor.scrollTop; editorFindHighlights.scrollLeft = editor.scrollLeft; });
@@ -3790,7 +3900,7 @@ editor.addEventListener('keydown', (event) => {
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
     event.preventDefault();
-    createNewSceneDraft();
+    createNewSceneDraft().catch(showError);
     return;
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') {
@@ -4120,7 +4230,7 @@ Promise.all([request('/api/project'), loadWorkspace(true)])
     setStatus('編集を開始できます', 'ok');
     const startupProjectRoot = currentProjectRoot;
     const restoreStartupScene = () => {
-      if (currentProjectRoot !== startupProjectRoot || sceneName.value || isDirty) return;
+      if (startupRestoreCancelled || currentProjectRoot !== startupProjectRoot || sceneName.value || isDirty) return;
       const remembered = localStorage.getItem(lastSceneKey());
       const candidate = selectedScene || remembered;
       if (candidate && (sceneNames.includes(candidate) || isStandardLibraryPath(candidate))) openScene(candidate).then(() => { if (!selectedSymbol) return; const match = new RegExp(`^\\s*(?:global\\s+)?(?:int|string|str|bool|struct|const)\\s+${selectedSymbol}\\b`, 'm').exec(editor.value); if (match) revealEditorRange(match.index, match.index + selectedSymbol.length); }).catch(showError);
@@ -4240,8 +4350,9 @@ const dirtyStyle=document.createElement('style');dirtyStyle.textContent='.dirty-
 const thinDiagnosticStyle=document.createElement('style');thinDiagnosticStyle.textContent='.hl-error,.hl-warning,.hl-info{text-decoration-line:underline;text-decoration-style:wavy;text-decoration-thickness:1px!important;background:transparent!important}.hl-error{text-decoration-color:#e85b68!important}.hl-warning{text-decoration-color:#e3b35c!important}.hl-info{text-decoration-color:#6aa9d8!important}.status-chip.warning .status-dot{background:#e3b35c}';document.head.append(thinDiagnosticStyle);
 highlight?.addEventListener('mouseover', (event) => { const line = event.target.closest('.hl-error,.hl-warning,.hl-info'); if (line) { const lineNumber = [...highlight.children].indexOf(line) + 1; line.title = diagnostics.filter(diagnosticForCurrentFile).filter((item) => Number(item.line) === lineNumber).map((item) => `${item.severity}: ${item.message}`).join('\n'); } });
 const syntaxHints = {
+  screen: 'screen title',
   path: 'file path（include / goto / asset / pose の指定値）',
-  include: 'include "module.tds" as alias',
+  include: 'include std* / include module.tds [as alias]',
   let: 'let <name> = <expression>', pose: 'pose <Pose Name> = "<Image Path>"',
   none: '関数の戻り値がないことを示す型です。',
   asset: 'asset <type> <name> = "<path>"',
@@ -4289,8 +4400,9 @@ Object.assign(syntaxHints, {
   comment: '# から行末まではコメントで、実行されません。',
 });
 const syntaxRecipes = {
+  screen: { description: 'タイトル画面を表示して待機します。Start操作後は次の命令から再開します。シーンを移動するには goto を使います。', snippet: 'scene main {\n  screen title\n  goto opening\n}\n' },
   path: { description: 'この位置では文字列ではなく、読み込み・遷移・asset referenceに使うfile pathを指定します。パス専用の値型を作らず、構文上の役割として扱います。' },
-  include: { description: '別ファイルをmoduleとして読み込み、functionを alias.function() の形で参照します。include pathはScenario Folderからのrelative pathです。', snippet: 'include "std/math.tds" as math\nwait math.sin(angle)\n' },
+  include: { description: 'include std* で標準ライブラリを一括読み込みします。個別指定は include std/math.tds。引用符と as は省略でき、省略時はファイル名で math.sin() のように呼び出します。作品内のパスは scenario_dir が基準です。', snippet: 'include std*\nwait math.sin(angle)\n' },
   unset: { description: 'dict key を削除します。変数そのものを宣言解除する命令ではありません。', snippet: 'unset inventory["key"]\n' },
   move: { description: '表示中の立ち絵または背景を現在位置からpx単位で移動します。overを指定すると時間をかけて移動します。', snippet: 'move character hero by x+5 y-8 over 300\n' },
   clear: { description: '指定した演出layerを消去します。対象がない状態でも安全に使用できます。', snippet: 'clear bgm\n' },
@@ -4341,9 +4453,9 @@ const highlightSpacingStyle=document.createElement('style');highlightSpacingStyl
 const explorerOnlyDirtyStyle=document.createElement('style');explorerOnlyDirtyStyle.textContent='.document-title .dirty-mark{display:none!important}';document.head.append(explorerOnlyDirtyStyle);
 function isChoiceOptionClose(source, lineStart) { const before = source.slice(0, lineStart); const choiceStart = before.lastIndexOf('choice '); if (choiceStart < 0) return false; const part = before.slice(choiceStart); const depth = (part.match(/\{/g) || []).length - (part.match(/\}/g) || []).length; return depth === 2; }
 const indentGuideStyle=document.createElement('style');indentGuideStyle.textContent='#highlight{background-image:repeating-linear-gradient(to right,transparent 0,transparent 27px,rgba(150,170,190,.24) 27px,rgba(150,170,190,.24) 28px);background-position:25px 0;background-size:28px 100%;background-repeat:repeat-y}';document.head.append(indentGuideStyle);
-const stableGuideStyle=document.createElement('style');stableGuideStyle.textContent='#highlight{background-image:none!important}#line-numbers{position:relative;border-right:1px solid #34404d!important;box-shadow:inset -1px 0 #0a0d12;background-image:repeating-linear-gradient(to right,transparent 0,transparent 24px,rgba(150,170,190,.2) 24px,rgba(150,170,190,.2) 25px);background-size:28px 100%;background-repeat:repeat-y}';document.head.append(stableGuideStyle);
+const stableGuideStyle=document.createElement('style');stableGuideStyle.textContent='#highlight{background-image:none!important}#line-numbers{position:relative;border-right:1px solid var(--border-subtle)!important;box-shadow:inset -1px 0 var(--surface-panel);background-image:repeating-linear-gradient(to right,transparent 0,transparent 24px,rgba(150,170,190,.2) 24px,rgba(150,170,190,.2) 25px);background-size:28px 100%;background-repeat:repeat-y}';document.head.append(stableGuideStyle);
 const noIndentGuideStyle=document.createElement('style');noIndentGuideStyle.textContent='#highlight,#line-numbers{background-image:none!important;box-shadow:none!important}';document.head.append(noIndentGuideStyle);
-const calmSuggestionStyle=document.createElement('style');calmSuggestionStyle.textContent='.suggestion.active{color:#e3edf4!important;background:#314452!important}.suggestion{color:#aebdca!important}.suggestion:hover{background:#263844!important;color:#eef5f8!important}';document.head.append(calmSuggestionStyle);
+const calmSuggestionStyle=document.createElement('style');calmSuggestionStyle.textContent='.suggestion.active{color:#e3edf4!important;background:var(--surface-selected-accent)!important}.suggestion{color:#aebdca!important}.suggestion:hover{background:var(--surface-hover)!important;color:#eef5f8!important}';document.head.append(calmSuggestionStyle);
 
 function showWorkbenchMessage(title, message) {
   document.querySelector('.workbench-message')?.remove();
@@ -4530,7 +4642,11 @@ function showLanguageGuide() {
     for (const { section, sectionIndex } of matches) {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'guide-book-entry';
       button.classList.toggle('is-selected', sectionIndex === selectedBookSection); button.textContent = section.title;
-      button.onclick = () => selectBookSection(sectionIndex); bookIndex.append(button);
+      button.onclick = () => {
+        selectBookSection(sectionIndex);
+        bookIndex.querySelector('.guide-book-entry.is-selected')?.focus({ preventScroll: true });
+      };
+      bookIndex.append(button);
     }
     if (!matches.length) { bookPage.textContent = 'No matching sections'; return; }
     const current = bookSections[selectedBookSection]; bookPage.replaceChildren();
@@ -4568,18 +4684,20 @@ function showLanguageGuide() {
 }
 
 async function showGameScreenSettings() {
+  const existing = document.querySelector('.game-screen-settings');
+  if (existing) { window.hideSceneFlowView?.(); window.closeUiSettingsPage?.(); existing.hidden = false; return; }
   const opener = document.activeElement;
-  document.querySelector('.game-screen-settings')?.remove();
-  const [project, assetData, loaded] = await Promise.all([
-    request('/api/project'), request('/api/assets'), request('/api/game-screens'),
+  const [project, assetData, uiAssets, loaded] = await Promise.all([
+    request('/api/project'), request('/api/assets'), request('/api/ui-assets'), request('/api/game-screens'),
   ]);
   const config = loaded.screens;
   const documents = { ...(loaded.documents || {}) };
+  let savedScreens = JSON.stringify(config), savedDocuments = JSON.stringify(documents);
   const dialog = document.createElement('section');
-  dialog.className = 'editor-dialog game-screen-settings';
-  dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
+  dialog.className = 'editor-dialog game-screen-settings presentation-fullscreen';
+  dialog.setAttribute('role', 'region'); dialog.setAttribute('aria-label', 'Title / Menu Editor');
   const heading = document.createElement('strong'); heading.textContent = 'Title / Menu Screens';
-  const close = document.createElement('button'); close.type = 'button'; close.className = 'project-settings-close'; close.textContent = '×'; close.setAttribute('aria-label', '閉じる'); close.onclick = () => dialog.remove();
+  const close = document.createElement('button'); close.type = 'button'; close.className = 'project-settings-close'; close.textContent = '×'; close.setAttribute('aria-label', '閉じる'); close.onclick = () => { dialog.hidden = true; opener?.focus(); };
   const toolbar = document.createElement('div'); toolbar.className = 'game-screen-toolbar';
   const scaleModeSelect = document.createElement('select'); scaleModeSelect.className = 'game-screen-scale-mode'; scaleModeSelect.setAttribute('aria-label', '画面サイズへの適応');
   for (const [value, label] of [['contain', '比率を維持'], ['cover', '画面を覆う'], ['stretch', '引き伸ばす']]) {
@@ -4596,15 +4714,55 @@ async function showGameScreenSettings() {
   toolbar.append(screenSelect, scaleModeSelect, previewRatioSelect, addScreen, addButton, sourceModeButton);
   const workspace = document.createElement('div'); workspace.className = 'game-screen-workspace';
   const preview = document.createElement('div'); preview.className = 'game-screen-preview'; preview.setAttribute('aria-label', 'Screen Preview');
+  const screenPlayer = document.createElement('iframe'); screenPlayer.className = 'game-screen-player-preview'; screenPlayer.title = 'Actual Player Preview'; screenPlayer.src = '/player.html?screen-preview=1'; screenPlayer.tabIndex = -1;
+  const screenHitboxes = document.createElement('div'); screenHitboxes.className = 'game-screen-preview-hitboxes';
+  preview.append(screenPlayer, screenHitboxes);
+  let screenPlayerReady = false;
+  const sendScreenPreview = tree => {
+    if (!screenPlayerReady) return;
+    const id = screenSelect.value;
+    const screens = tree ? { ...config, screens: { ...config.screens, [id]: { ...config.screens[id], uiTree: tree } } } : config;
+    screenPlayer.contentWindow.postMessage({ type: 'novel-screen-preview:config', screens, screen: id }, location.origin);
+  };
+  window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.source !== screenPlayer.contentWindow) return;
+    if (event.data?.type === 'novel-screen-preview:ready') { screenPlayerReady = true; render(); }
+    if (event.data?.type === 'novel-screen-preview:rendered') screenPlayer.dataset.rendered = event.data.screen;
+    if (event.data?.type === 'novel-screen-preview:error') status.textContent = event.data.message;
+  });
   const inspector = document.createElement('div'); inspector.className = 'game-screen-inspector';
   const status = document.createElement('div'); status.className = 'game-screen-status'; status.setAttribute('role', 'status');
   const save = document.createElement('button'); save.type = 'button'; save.className = 'project-settings-save'; save.textContent = '保存';
   const footer = document.createElement('footer'); footer.append(status, save);
-  workspace.append(preview, inspector); dialog.append(heading, close, toolbar, workspace, footer); document.body.append(dialog); activateEditorModal(dialog, close, opener);
+  const navigation = document.createElement('nav'); navigation.className = 'presentation-screen-nav ui-settings-nav'; navigation.setAttribute('aria-label', '編集する画面一覧');
+  const navHeading = document.createElement('div'); navHeading.className = 'ui-settings-nav-heading'; navHeading.textContent = 'SCREENS'; navigation.append(navHeading);
+  const previewColumn = document.createElement('section'); previewColumn.className = 'presentation-screen-canvas';
+  const previewHeading = document.createElement('header'); previewHeading.className = 'ui-settings-panel-heading'; previewHeading.textContent = '画面プレビュー';
+  const previewViewport = document.createElement('div'); previewViewport.className = 'presentation-screen-viewport'; previewViewport.append(preview);
+  previewColumn.append(previewHeading, toolbar, previewViewport);
+  workspace.append(navigation, previewColumn, inspector);
+  const header = document.createElement('header'); header.className = 'ui-settings-toolbar presentation-screen-header';
+  const documentTitle = document.createElement('div'); documentTitle.className = 'ui-settings-document';
+  const titleGroup = document.createElement('div');
+  const eyebrow = document.createElement('span'); eyebrow.className = 'ui-settings-eyebrow'; eyebrow.textContent = 'TITLE / MENU';
+  heading.textContent = 'setting/game-screens.json'; titleGroup.append(eyebrow, heading); documentTitle.append(titleGroup);
+  const actions = document.createElement('div'); actions.className = 'ui-settings-toolbar-actions';
+  const revert = document.createElement('button'); revert.type = 'button'; revert.textContent = '元に戻す';
+  const dirty = document.createElement('span'); dirty.className = 'ui-settings-dirty'; dirty.textContent = '未保存'; dirty.hidden = true; documentTitle.append(dirty);
+  save.classList.add('ui-settings-save'); actions.append(revert, save, close); header.append(documentTitle, actions);
+  dialog.append(header, workspace, footer); document.body.append(dialog);
+  dialog.style.top = `${Math.max(34, document.querySelector('.menu-bar')?.getBoundingClientRect().bottom || 0)}px`;
+  window.hideSceneFlowView?.(); window.closeUiSettingsPage?.();
+  document.querySelectorAll('.activity-button').forEach(button => button.addEventListener('click', () => { dialog.hidden = true; }));
 
   const assetDirectory = String(project.settings?.asset_dir || 'asset').replaceAll('\\', '/').replace(/\/$/, '');
-  const imageAssets = (assetData.assets || []).filter(item => ['bg', 'image'].includes(item.type));
-  const buttonAssets = assetData.assets || [];
+  const imagePaths = Array.isArray(uiAssets.images) ? uiAssets.images : [];
+  const imageAssets = imagePaths.map(assetPath => ({
+    type: assetPath.startsWith('bg/') ? 'bg' : 'image',
+    name: assetPath.split('/').at(-1),
+    path: `asset/${assetPath}`,
+  }));
+  const buttonAssets = imageAssets;
   const assetRelative = value => {
     let rel = String(value || '').replaceAll('\\', '/').replace(/^asset\//i, '');
     if (rel.startsWith(assetDirectory + '/')) rel = rel.slice(assetDirectory.length + 1);
@@ -4615,7 +4773,7 @@ async function showGameScreenSettings() {
     return rel ? '/asset/' + rel.split('/').map(encodeURIComponent).join('/') : '';
   };
   let selectedItem = null;
-  let sourceMode = Object.values(config.screens).some(screen => screen.template);
+  let sourceMode = Boolean(config.screens[config.initial]?.template);
   const refreshScreenActions = () => { sourceModeButton.hidden = sourceMode; addButton.hidden = sourceMode; };
   refreshScreenActions();
   const escapeText = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -4655,8 +4813,11 @@ async function showGameScreenSettings() {
   const selectedScreen = () => config.screens[screenSelect.value];
   const refreshScreenOptions = () => {
     screenSelect.replaceChildren();
+    navigation.querySelectorAll('button').forEach(button => button.remove());
     for (const id of Object.keys(config.screens)) {
       const option = document.createElement('option'); option.value = id; option.textContent = id === config.initial ? `${id}（開始）` : id; screenSelect.append(option);
+      const button = document.createElement('button'); button.type = 'button'; button.dataset.screenId = id; button.textContent = option.textContent;
+      button.addEventListener('click', () => { screenSelect.value = id; screenSelect.dispatchEvent(new Event('change')); }); navigation.append(button);
     }
     screenSelect.value = config.initial;
   };
@@ -4682,27 +4843,35 @@ async function showGameScreenSettings() {
   };
   function render() {
     const screen = selectedScreen(); if (!screen) return;
+    dirty.hidden = savedScreens === JSON.stringify(config) && savedDocuments === JSON.stringify(documents);
+    navigation.querySelectorAll('button').forEach(button => button.classList.toggle('active', button.dataset.screenId === screenSelect.value));
     const width = config.canvas.width, height = config.canvas.height;
     const [ratioWidth, ratioHeight] = previewRatioSelect.value === 'canvas'
       ? [width, height] : previewRatioSelect.value.split(':').map(Number);
     preview.style.aspectRatio = `${ratioWidth} / ${ratioHeight}`;
+    if (dialog.classList.contains('presentation-fullscreen')) {
+      const availableWidth = Math.max(1, previewViewport.clientWidth - 36);
+      const availableHeight = Math.max(1, previewViewport.clientHeight - 36);
+      preview.style.width = `${Math.min(availableWidth, availableHeight * ratioWidth / ratioHeight)}px`;
+    }
     const previewWidth = preview.clientWidth, previewHeight = preview.clientHeight;
     // The settings dialog can render while hidden (and therefore measure 0x0).
     // ResizeObserver invokes render again once it becomes visible; don't turn
     // that normal lifecycle state into an uncaught canvasTransform exception.
-    if (previewWidth <= 0 || previewHeight <= 0) { preview.replaceChildren(); return; }
-    const transform = NovelScreenDocument.canvasTransform(previewWidth, previewHeight, { width, height }, config.scaleMode || 'contain');
+    if (previewWidth <= 0 || previewHeight <= 0) { screenHitboxes.replaceChildren(); return; }
+    const transform = NovelScreenDocument.canvasTransform(previewWidth, previewHeight, { width, height }, 'contain');
     const { scaleX, scaleY, offsetX, offsetY } = transform;
     const screenBackground = Object.hasOwn(screen, 'background') ? screen.background : config.defaultBackground;
-    preview.style.backgroundImage = screenBackground ? `linear-gradient(#0002,#0002),url("${assetUrl(screenBackground)}")` : 'none';
+    preview.style.backgroundImage = 'none';
     preview.style.backgroundSize = 'cover';
-    preview.replaceChildren();
+    screenHitboxes.replaceChildren();
     if (sourceMode && screen.template && window.NovelScreenDocument) {
       try {
         const controls = config.controlSettings && documents[config.controlSettings]
           ? NovelScreenDocument.parseControlSettings(documents[config.controlSettings]) : {};
         const compiled = NovelScreenDocument.compileScreenDocument(documents[screen.template] || '', documents[config.stylesheet] || '', config.canvas, Object.keys(config.screens), controls, config.controlSkins || {});
-        preview.append(NovelScreenDocument.buildScreenDom(compiled.tree, document, {
+        sendScreenPreview(compiled.tree);
+        screenHitboxes.append(NovelScreenDocument.buildScreenDom(compiled.tree, document, {
           scaleX, scaleY, offsetX, offsetY, assetUrl,
           controlDefaults: controls, canSave: true, canContinue: true,
           saved: index => index === 0 ? { scene: 'main', text: 'ここに本文が表示されます。' } : null,
@@ -4723,19 +4892,34 @@ async function showGameScreenSettings() {
       }
       return;
     }
+    sendScreenPreview();
     if (screen.title) {
       const screenTitle = document.createElement('div'); screenTitle.className = 'game-screen-preview-title'; screenTitle.textContent = screen.title;
-      Object.assign(screenTitle.style, { left: `${offsetX + 64 * scaleX}px`, top: `${offsetY + 42 * scaleY}px`, fontSize: `${34 * scaleY}px` }); preview.append(screenTitle);
+      Object.assign(screenTitle.style, { left: `${offsetX + 64 * scaleX}px`, top: `${offsetY + 42 * scaleY}px`, fontSize: `${34 * scaleY}px` }); screenHitboxes.append(screenTitle);
     }
     if (screen.description) {
       const description = document.createElement('div'); description.className = 'game-screen-preview-description'; description.textContent = screen.description;
-      Object.assign(description.style, { left: `${offsetX + 64 * scaleX}px`, top: `${offsetY + 112 * scaleY}px`, width: `${Math.min(560, width - 128) * scaleX}px`, fontSize: `${18 * scaleY}px` }); preview.append(description);
+      Object.assign(description.style, { left: `${offsetX + 64 * scaleX}px`, top: `${offsetY + 112 * scaleY}px`, width: `${Math.min(560, width - 128) * scaleX}px`, fontSize: `${18 * scaleY}px` }); screenHitboxes.append(description);
     }
     for (const item of screen.items) {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'game-screen-preview-button';
-      button.textContent = item.label;
-      Object.assign(button.style, { left: `${offsetX + item.x * scaleX}px`, top: `${offsetY + item.y * scaleY}px`, width: `${item.width * scaleX}px`, height: `${item.height * scaleY}px`, fontSize: `${Math.max(9, 18 * scaleY)}px` });
+      button.setAttribute('aria-label', item.label);
+      button.textContent = item.display === 'image' ? '' : item.label;
+      button.title = `${item.label} → ${item.action}${item.target ? `: ${item.target}` : ''}`;
+      Object.assign(button.style, {
+        left: `${offsetX + item.x * scaleX}px`, top: `${offsetY + item.y * scaleY}px`, width: `${item.width * scaleX}px`, height: `${item.height * scaleY}px`,
+        minWidth: '0', minHeight: '0', margin: '0', fontSize: `${(item.fontSize || 22) * scaleY}px`,
+        backgroundSize: '100% 100%', backgroundPosition: 'center', backgroundRepeat: 'no-repeat',
+      });
+      if (item.display === 'image') Object.assign(button.style, { padding: '0', border: '0', borderRadius: '0', backgroundColor: 'transparent' });
       if (item.image) button.style.backgroundImage = `url("${assetUrl(item.image)}")`;
+      const previewButtonState = active => {
+        const image = active ? item.hoverImage || item.image : item.image;
+        button.style.backgroundImage = image ? `url("${assetUrl(image)}")` : 'none';
+        if (item.display !== 'image') button.textContent = active ? item.hoverLabel || item.label : item.label;
+      };
+      button.addEventListener('pointerenter', () => previewButtonState(true));
+      button.addEventListener('pointerleave', () => previewButtonState(false));
       if (selectedItem === item) button.classList.add('selected');
       button.addEventListener('pointerdown', event => {
         event.preventDefault(); selectedItem = item; renderInspector(); render();
@@ -4748,7 +4932,7 @@ async function showGameScreenSettings() {
         const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); };
         window.addEventListener('pointermove', move); window.addEventListener('pointerup', stop, { once: true });
       });
-      preview.append(button);
+      screenHitboxes.append(button);
     }
   }
   function renderInspector() {
@@ -4791,7 +4975,7 @@ async function showGameScreenSettings() {
       field('画面タイトル', 'title', screen.title);
       field('説明文', 'description', screen.description || '');
       const backgroundValue = Object.hasOwn(screen, 'background') ? screen.background : '__default__';
-      const backgroundOptions = [['__default__', `共通設定 (${config.defaultBackground || 'なし'})`], ['', 'なし'], ...imageAssets.map(asset => [assetRelative(asset.path), `${asset.type}  ${asset.name}`])];
+      const backgroundOptions = [['__default__', `共通設定 (${config.defaultBackground || 'なし'})`], ['', 'なし'], ...imageAssets.map(asset => [assetRelative(asset.path), `${asset.type}  ${asset.path.replace(/^asset\//, '')}`])];
       selectField('背景画像', backgroundValue, backgroundOptions, value => { if (value === '__default__') delete screen.background; else screen.background = value; render(); });
       field('この画面のBGM（素材名）', 'music', screen.music || '');
       selectField('Screen Role', screen.role || '', [['', '通常画面'], ['save-slots', 'Save Slots'], ['load-slots', 'Load Slots']], value => {
@@ -4835,10 +5019,10 @@ async function showGameScreenSettings() {
     field('ボタン文字', 'label', selectedItem.label);
     field('カーソル時の文字（任意）', 'hoverLabel', selectedItem.hoverLabel || '');
     for (const key of ['x', 'y', 'width', 'height']) field({ x: 'X', y: 'Y', width: '幅', height: '高さ' }[key], key, selectedItem[key], 'number');
-    selectField('動作', selectedItem.action, [['start', 'ゲーム開始'], ['continue', '前回の続きから'], ['resume', 'ゲームに戻る'], ['save', 'Save Screen'], ['load', 'Load Screen'], ['open-screen', 'Open Screen'], ['back', '前の画面に戻る'], ['quit', '終了']], value => { selectedItem.action = value; if (value !== 'open-screen') delete selectedItem.target; renderInspector(); });
-    if (selectedItem.action === 'open-screen') selectField('移動先', selectedItem.target, Object.keys(config.screens).filter(id => id !== screenSelect.value).map(id => [id, id]), value => { selectedItem.target = value; });
-    selectField('Button Image', selectedItem.image, [['', 'Theme Default'], ...buttonAssets.map(asset => [assetRelative(asset.path), `${asset.type}  ${asset.name}`])], value => { selectedItem.image = value; render(); });
-    selectField('カーソル時の画像', selectedItem.hoverImage, [['', '通常画像を使用'], ...buttonAssets.map(asset => [assetRelative(asset.path), `${asset.type}  ${asset.name}`])], value => { selectedItem.hoverImage = value; render(); });
+    selectField('配線 / 操作', selectedItem.action, [['start', 'ゲーム開始'], ['continue', '前回の続きから'], ['resume', 'ゲームに戻る'], ['save', 'セーブ画面'], ['load', 'ロード画面'], ['open-screen', '別画面へ接続'], ['back', '前の画面に戻る'], ['quit', 'ゲーム終了']], value => { selectedItem.action = value; if (value !== 'open-screen') delete selectedItem.target; renderInspector(); });
+    if (selectedItem.action === 'open-screen') selectField('接続先画面', selectedItem.target, Object.keys(config.screens).filter(id => id !== screenSelect.value).map(id => [id, id]), value => { selectedItem.target = value; });
+    selectField('ボタン画像', selectedItem.image, [['', 'Theme Default'], ...buttonAssets.map(asset => [assetRelative(asset.path), `${asset.type}  ${asset.path.replace(/^asset\//, '')}`])], value => { selectedItem.image = value; render(); });
+    selectField('ホバー画像', selectedItem.hoverImage, [['', '通常画像を使用'], ...buttonAssets.map(asset => [assetRelative(asset.path), `${asset.type}  ${asset.path.replace(/^asset\//, '')}`])], value => { selectedItem.hoverImage = value; render(); });
     selectField('画像と文字の表示', selectedItem.display || 'both', [['both', '文字と画像'], ['text', '文字のみ'], ['image', '画像のみ']], value => { selectedItem.display = value; render(); });
     field('文字サイズ', 'fontSize', selectedItem.fontSize ?? 22, 'number');
     for (const [key, label] of [['color', '文字色'], ['hoverColor', 'カーソル時の文字色'], ['backgroundColor', '背景色'], ['hoverBackgroundColor', 'カーソル時の背景色'], ['borderColor', '枠線色'], ['hoverBorderColor', 'カーソル時の枠線色']]) field(label, key, selectedItem[key] || '');
@@ -4847,11 +5031,13 @@ async function showGameScreenSettings() {
   refreshScreenOptions();
   sourceModeButton.addEventListener('click', () => {
     if (sourceMode) return;
-    for (const [id, screen] of Object.entries(config.screens)) if (!screen.template) createScreenDocument(id, screen);
+    const id = screenSelect.value;
+    const screen = selectedScreen();
+    if (screen && !screen.template) createScreenDocument(id, screen);
     sourceMode = true; refreshScreenActions();
     renderInspector(); render();
   });
-  screenSelect.addEventListener('change', () => { selectedItem = null; renderInspector(); render(); });
+  screenSelect.addEventListener('change', () => { sourceMode = Boolean(selectedScreen()?.template); refreshScreenActions(); selectedItem = null; renderInspector(); render(); });
   scaleModeSelect.addEventListener('change', () => { config.scaleMode = scaleModeSelect.value; render(); });
   previewRatioSelect.addEventListener('change', render);
   addButton.addEventListener('click', () => {
@@ -4863,17 +5049,33 @@ async function showGameScreenSettings() {
     let id = prompt('画面ID（英数字、_、-）', 'screen'); if (!id) return;
     id = id.trim(); if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(id) || config.screens[id]) { status.textContent = '画面IDが不正か、すでに使われています。'; return; }
     config.screens[id] = { title: id, background: '', items: [{ id: 'back', type: 'button', label: '戻る', action: 'back', x: 64, y: 150, width: 300, height: 56 }] };
-    if (sourceMode) createScreenDocument(id, config.screens[id]);
-    refreshScreenOptions(); screenSelect.value = id; selectedItem = null; renderInspector(); render();
+    refreshScreenOptions(); screenSelect.value = id; sourceMode = false; refreshScreenActions(); selectedItem = null; renderInspector(); render();
   });
   save.addEventListener('click', async () => {
     save.disabled = true;
-    try { await request('/api/game-screens', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ screens: config, documents }) }); status.textContent = '画面設定を保存しました。'; }
+    const submittedScreens = JSON.stringify(config), submittedDocuments = JSON.stringify(documents);
+    try {
+      await request('/api/game-screens', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ screens: JSON.parse(submittedScreens), documents: JSON.parse(submittedDocuments) }) });
+      savedScreens = submittedScreens; savedDocuments = submittedDocuments;
+      dirty.hidden = savedScreens === JSON.stringify(config) && savedDocuments === JSON.stringify(documents);
+      status.textContent = dirty.hidden ? '画面設定を保存しました。' : '保存後に行った編集は未保存です。';
+    }
     catch (error) { status.textContent = error.message; }
     finally { save.disabled = false; }
   });
+  revert.addEventListener('click', () => {
+    const selected = screenSelect.value;
+    for (const key of Object.keys(config)) delete config[key]; Object.assign(config, JSON.parse(savedScreens));
+    for (const key of Object.keys(documents)) delete documents[key]; Object.assign(documents, JSON.parse(savedDocuments));
+    refreshScreenOptions(); if (config.screens[selected]) screenSelect.value = selected;
+    selectedItem = null; sourceMode = Boolean(selectedScreen()?.template); refreshScreenActions(); renderInspector(); render(); status.textContent = '保存済みの画面設定に戻しました。';
+  });
   renderInspector(); requestAnimationFrame(render);
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(render).observe(preview);
+  if (typeof ResizeObserver !== 'undefined') {
+    let previewFrame = 0;
+    const observer = new ResizeObserver(() => { cancelAnimationFrame(previewFrame); previewFrame = requestAnimationFrame(() => { if (dialog.isConnected && !dialog.hidden) render(); }); });
+    observer.observe(previewViewport);
+  }
 }
 
 function selectCurrentLine() {
@@ -4907,7 +5109,10 @@ function syncEditorFindFieldWidths() {
   editorReplaceInput.style.flex = `0 0 ${width}px`;
 }
 
-if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncEditorFindFieldWidths).observe(editorFindPanel);
+if (typeof ResizeObserver !== 'undefined') {
+  let findResizeFrame = 0;
+  new ResizeObserver(() => { cancelAnimationFrame(findResizeFrame); findResizeFrame = requestAnimationFrame(syncEditorFindFieldWidths); }).observe(editorFindPanel);
+}
 window.addEventListener('resize', syncEditorFindFieldWidths);
 
 function editorFindPattern(query) {
@@ -5456,6 +5661,7 @@ function showSceneFlowView() {
   document.querySelectorAll('.activity-button').forEach((button) => button.classList.toggle('active', button.dataset.activity === 'flow'));
   if (!sceneFlowFrame.src) {
     const flowUrl = new URL('/flow.html', location.origin);
+    flowUrl.searchParams.set('embedded', '1');
     if (new URLSearchParams(location.search).has('desktop')) flowUrl.searchParams.set('desktop', '1');
     sceneFlowFrame.src = flowUrl.href;
   }
@@ -5580,6 +5786,14 @@ async function runProjectSearch() {
 function scheduleProjectSearch() { clearTimeout(searchTimer); searchTimer = setTimeout(() => runProjectSearch().catch(showError), 180); }
 
 const menuActions = {
+  'start-screen': () => (async () => {
+    await saveAllScenes();
+    if (hasUnsavedSceneChanges()) return;
+    const url = new URL('/start.html', location.href);
+    const params = new URLSearchParams(location.search);
+    for (const key of ['desktop', 'platform']) if (params.has(key)) url.searchParams.set(key, params.get(key));
+    location.assign(url);
+  })().catch(showError),
   'open-project': () => chooseProjectFolder().catch(showError),
   'project-settings': () => showProjectSettings().catch(showError),
   save: () => saveAllFromMenu().catch(showError),
@@ -5716,7 +5930,7 @@ const commandEntries = [
 ].map(([id, label, category, key]) => ({ id, label, category, key, run: menuActions[id] }));
 commandEntries.find((item) => item.id === 'open-project').key = 'Ctrl+O';
 commandEntries.push(
-  { id: 'new-scene', label: 'Create new scene', category: 'ファイル', key: 'Ctrl+N', run: createNewSceneDraft },
+  { id: 'new-scene', label: 'Create new scene', category: 'ファイル', key: 'Ctrl+N', run: () => createNewSceneDraft().catch(showError) },
   { id: 'quick-open', label: 'Quick Open Scene File', category: '移動', key: 'Ctrl+P', run: () => openQuickOpen() },
   { id: 'go-to-line', label: '行番号へ移動', category: '移動', key: 'Ctrl+G', run: () => openQuickOpen('line') },
   { id: 'find-in-file', label: '編集中ファイルを検索', category: '検索', key: 'Ctrl+F', run: () => openEditorFind(false) },
@@ -6006,10 +6220,13 @@ document.querySelector('[data-activity="search"]')?.addEventListener('click', ac
 document.querySelector('[data-activity="flow"]')?.addEventListener('click', showSceneFlowView);
 document.querySelector('[data-activity="presentation"]')?.addEventListener('click', activatePresentationView);
 document.querySelector('[data-presentation-action="game-screens"]')?.addEventListener('click', () => showGameScreenSettings().catch(showError));
-document.querySelector('[data-presentation-action="project-settings"]')?.addEventListener('click', () => showProjectSettings().catch(showError));
+document.querySelector('[data-presentation-action="project-settings"]')?.addEventListener('click', () => window.openUiSettingsPage?.({ mode: 'effects' }).catch(showError));
 document.querySelector('.flow-link')?.addEventListener('click', (event) => { event.preventDefault(); showSceneFlowView(); });
 document.querySelector('#search-close')?.addEventListener('click', activateExplorerView);
-if (new URLSearchParams(location.search).get('view') === 'presentation') activatePresentationView();
+const initialView = new URLSearchParams(location.search).get('view');
+if (initialView === 'presentation') activatePresentationView();
+else if (initialView === 'flow') showSceneFlowView();
+else if (initialView === 'search' || location.hash === '#search') activateSearchView();
 searchInput?.addEventListener('input', scheduleProjectSearch);
 document.querySelectorAll('[data-search-option]').forEach((button) => button.addEventListener('click', () => {
   const option = button.dataset.searchOption;

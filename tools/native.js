@@ -33,7 +33,7 @@ for (let index = 0; index < args.length; index++) {
 }
 const packagePath = path.resolve(requestedPackage
   || path.join(layout.buildRoot, path.basename(entry, path.extname(entry)) + '.nsp.json'));
-const executable = path.join(root, 'native', 'build', 'Release', 'novel_player.exe');
+const executable = require('./native-paths').nativeExecutable(root, 'novel_player');
 
 if (!fs.existsSync(executable)) {
   console.error('Native Player not found. Run npm.cmd run native:build.');

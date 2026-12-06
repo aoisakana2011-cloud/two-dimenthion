@@ -439,6 +439,12 @@ function checkAudioTransition(args, variables, ctx, loc) {
     throw new TypeCheckError(`${loc}: 音声遷移は crossfade <int> で指定してください`);
 }
 function checkCommand(name, args, variables, ctx, locStr) {
+    if (name === 'screen') {
+        if (args.length !== 1 || args[0].kind !== 'literal' || args[0].value !== 'title') {
+            throw new TypeCheckError(`${locStr}: 画面表示には screen title を指定してください`);
+        }
+        return;
+    }
     const getArgStr = (idx) => {
         const a = args[idx];
         if (a && a.kind === 'literal' && typeof a.value === 'string')

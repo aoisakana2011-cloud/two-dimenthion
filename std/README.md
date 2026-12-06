@@ -1,6 +1,13 @@
 # 標準ライブラリ
 
-`std/` はエディタに同梱される read-only module です。シナリオから通常の `include` と別名で読み込みます。
+`std/` はエディター同梱の読み取り専用標準ライブラリです。`include std*` または `include std *` で全モジュールを読み込めます。一括指定の行で右クリックして「include先を開く」を選ぶと、開くモジュールを一覧から選択できます。
+
+```tds
+include std*
+float value = math.sqrt(9.0)
+```
+
+呼び出し名は `math`、`text`、`collections`、`walk`、`effects` です。個別指定は `include std/math.tds`。引用符と `as` は省略でき、`as` を省略すると拡張子を除いたファイル名が呼び出し名になります。名前を変える場合は `include std/math.tds as numeric` と書きます。ファイル名を識別子にできない場合は `as` で名前を指定してください。`std*` に `as` は指定できません。呼び出し名が重複するとエラーになります。
 
 ## 組み込みのリスト・文字列関数
 

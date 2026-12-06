@@ -15,7 +15,7 @@ async function main() {
   const project = seedEmptyProject(path.join(tempRoot, 'project'));
   await fs.writeFile(path.join(project.scenesRoot, 'main.tds'), 'scene main {\n  goto "chapter.tds"\n}\n', 'utf8');
   await fs.writeFile(path.join(project.scenesRoot, 'chapter.tds'), 'scene chapter {\n  goto "last.tds"\n}\n', 'utf8');
-  await fs.writeFile(path.join(project.scenesRoot, 'last.tds'), 'scene last {\n  start()\n  wait 1\n}\n', 'utf8');
+  await fs.writeFile(path.join(project.scenesRoot, 'last.tds'), 'scene last {\n  screen title\n  wait 1\n}\n', 'utf8');
 
   const child = spawn(process.execPath, [path.join(root, 'Edit/server.js'), '--project', project.projectRoot], {
     cwd: root,
@@ -123,7 +123,7 @@ async function main() {
     await page.locator('[data-menu-action="build"]').click();
     await buildStarted;
     await toast.waitFor({ state: 'detached' });
-    await page.locator('#editor').fill('scene last {\n  start()\n  wait 2\n}\n');
+    await page.locator('#editor').fill('scene last {\n  screen title\n  wait 2\n}\n');
     const currentValidation = page.waitForResponse(response => response.url().endsWith('/api/validate'));
     releaseBuild();
     await staleBuildResponse;

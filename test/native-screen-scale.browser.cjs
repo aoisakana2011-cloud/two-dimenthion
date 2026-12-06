@@ -73,7 +73,7 @@ function pixelAt(image, x, y) {
     const probeBackground = path.join(project.assetsRoot, 'ui', 'backgrounds', 'spring-ensemble-key-visual.jpg');
     await fs.mkdir(path.dirname(probeBackground), { recursive: true });
     await fs.copyFile(path.resolve(__dirname, '../Title/asset/ui/backgrounds/spring-ensemble-key-visual.jpg'), probeBackground);
-    await fs.writeFile(path.join(project.scenesRoot, 'main.tds'), 'scene main {\n  start()\n}\n', 'utf8');
+    await fs.writeFile(path.join(project.scenesRoot, 'main.tds'), 'scene main {\n  screen title\n}\n', 'utf8');
     const canvas = { width: 1440, height: 810 }, viewport = { width: 960, height: 680 };
     await fs.writeFile(path.join(project.settingsRoot, 'game-screens.json'), JSON.stringify({
       version: 1, canvas, scaleMode: 'contain', initial: 'title', stylesheet: 'screens/scale.css',

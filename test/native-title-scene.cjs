@@ -13,7 +13,7 @@ const { Runtime } = require('../Edit/runtime');
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'novel-native-tds-title-'));
   try {
     const project = seedEmptyProject(path.join(tempRoot, 'project'));
-    await fs.writeFile(path.join(project.scenesRoot, 'title.tds'), 'fn title() -> str { start()\nreturn "Native resumed after start" }\nscene main { say narrator title() }\n', 'utf8');
+    await fs.writeFile(path.join(project.scenesRoot, 'title.tds'), 'fn title() -> str { screen title\nreturn "Native resumed after start" }\nscene main { say narrator title() }\n', 'utf8');
     await fs.writeFile(path.join(project.settingsRoot, 'game-screens.json'), JSON.stringify({
       version: 1, initial: 'title', titleScene: { file: 'title.tds', scene: 'title_front' }, screens: { title: { items: [{ id: 'start', type: 'button', label: 'Start', action: 'start', x: 0, y: 0, width: 100, height: 40 }] } },
     }), 'utf8');
@@ -28,7 +28,7 @@ const { Runtime } = require('../Edit/runtime');
     assert.equal(result.status, 0, result.stderr || result.error?.message);
     assert.equal(JSON.parse(result.stdout.trim()).dialogue.text, 'Native resumed after start', 'automated native playback resumes after the explicit front-end intrinsic');
 
-    await fs.writeFile(path.join(project.scenesRoot, 'interactive-main.tds'), 'global int marker = 7\nscene main {\n  start()\n  set marker = 1\n}\n', 'utf8');
+    await fs.writeFile(path.join(project.scenesRoot, 'interactive-main.tds'), 'global int marker = 7\nscene main {\n  screen title\n  set marker = 1\n}\n', 'utf8');
     const interactivePackagePath = path.join(project.buildRoot, 'interactive-start.nsp.json');
     await pack(path.join(project.scenesRoot, 'interactive-main.tds'), interactivePackagePath, { projectRoot: project.projectRoot });
     const interactive = spawnSync(exe, [interactivePackagePath, '--start-runtime-smoke'], {
@@ -38,7 +38,7 @@ const { Runtime } = require('../Edit/runtime');
     assert.equal(interactive.status, 0, interactive.stderr || interactive.error?.message || interactive.stdout);
     assert.deepEqual(JSON.parse(interactive.stdout.trim()), {
       resumedAfterStart: true, activeScreen: '', storyActive: true, markerAtFirstStartScreen: 7, marker: 1,
-    }, 'interactive Native start() must wait for the SDL Start click and then resume the same TDS program');
+    }, 'interactive Native screen title must wait for the SDL Start click and then resume the same TDS program');
 
     const missingScreenData = JSON.parse(await fs.readFile(interactivePackagePath, 'utf8'));
     delete missingScreenData.native_ui.game_screens;
@@ -48,11 +48,11 @@ const { Runtime } = require('../Edit/runtime');
       encoding: 'utf8', timeout: 15000,
       env: { ...process.env, SDL_VIDEODRIVER: 'dummy', SDL_AUDIODRIVER: 'dummy' },
     });
-    assert.notEqual(missingScreen.status, 0, 'interactive start() must reject a package without game screen configuration');
-    assert.match(missingScreen.stderr, /start\(\)を使うには開始画面を設定してください/, 'Native uses the same Japanese user-facing guidance as Browser');
+    assert.notEqual(missingScreen.status, 0, 'interactive screen title must reject a package without game screen configuration');
+    assert.match(missingScreen.stderr, /screen title を使うには開始画面を設定してください/, 'Native uses the same Japanese user-facing guidance as Browser');
 
     const resumeProject = seedEmptyProject(path.join(tempRoot, 'resume-project'));
-    await fs.writeFile(path.join(resumeProject.scenesRoot, 'main.tds'), 'fn initialize() -> int {\n  start()\n  return 1\n}\nglobal int marker = initialize()\nscene main {\n  wait 1\n}\n', 'utf8');
+    await fs.writeFile(path.join(resumeProject.scenesRoot, 'main.tds'), 'fn initialize() -> int {\n  screen title\n  return 1\n}\nglobal int marker = initialize()\nscene main {\n  wait 1\n}\n', 'utf8');
     const resumePackage = path.join(resumeProject.buildRoot, 'resume.nsp.json');
     await pack(path.join(resumeProject.scenesRoot, 'main.tds'), resumePackage, { projectRoot: resumeProject.projectRoot, debug: true });
     const malformedResumePackage = path.join(resumeProject.buildRoot, 'malformed-resume.nsp.json');
@@ -66,20 +66,20 @@ const { Runtime } = require('../Edit/runtime');
     setMalformedInitializer(malformedResume.program);
     setMalformedInitializer(malformedResume.files['main.tds']);
     await fs.writeFile(malformedResumePackage, JSON.stringify(malformedResume), 'utf8');
-    await assert.rejects(new Runtime().run(malformedResume.program, { scene: 'main' }), /start\(\)/, 'Browser rejects malformed start() even while resuming at a scene');
+    await assert.rejects(new Runtime().run(malformedResume.program, { scene: 'main' }), /start\(\)/, 'Browser rejects malformed screen title even while resuming at a scene');
     const malformedResumeNative = spawnSync(exe, [malformedResumePackage, '--headless', '--debug-start', 'main.tds', 'main', '7', '{}'], {
       encoding: 'utf8', timeout: 10000,
       env: { ...process.env, SDL_VIDEODRIVER: 'dummy', SDL_AUDIODRIVER: 'dummy' },
     });
-    assert.notEqual(malformedResumeNative.status, 0, 'Native rejects malformed start() even when startup calls are suppressed during resume');
+    assert.notEqual(malformedResumeNative.status, 0, 'Native rejects malformed screen title even when startup calls are suppressed during resume');
     const resumed = spawnSync(exe, [resumePackage, '--debug-start', 'main.tds', 'main', '7', '{}'], {
       encoding: 'utf8', timeout: 10000,
       env: { ...process.env, SDL_VIDEODRIVER: 'dummy', SDL_AUDIODRIVER: 'dummy' },
     });
-    assert.equal(resumed.status, 0, resumed.stderr || resumed.error?.message || 'Native resume replayed start() reached through a global initializer');
+    assert.equal(resumed.status, 0, resumed.stderr || resumed.error?.message || 'Native resume replayed screen title reached through a global initializer');
 
     const continueProject = seedEmptyProject(path.join(tempRoot, 'continue-project'));
-    await fs.writeFile(path.join(continueProject.scenesRoot, 'main.tds'), 'global int marker = 0\nstart()\nscene main {\n  say narrator "fresh entry"\n}\nscene saved {\n  say narrator str(marker)\n}\n', 'utf8');
+    await fs.writeFile(path.join(continueProject.scenesRoot, 'main.tds'), 'global int marker = 0\nscreen title\nscene main {\n  say narrator "fresh entry"\n}\nscene saved {\n  say narrator str(marker)\n}\n', 'utf8');
     await fs.writeFile(path.join(continueProject.settingsRoot, 'game-screens.json'), JSON.stringify({
       version: 1, initial: 'title', saveId: 'continue-smoke',
       screens: { title: { items: [

@@ -15,7 +15,15 @@ function finish(result, stage) {
     process.exitCode = 0;
   }
 }
-const configure = spawnSync('cmake', ['-S', native, '-B', path.join(native, 'build'), `-DCMAKE_TOOLCHAIN_FILE=${toolchain}`, `-DVCPKG_INSTALLED_DIR=${path.join(native, 'vcpkg_installed')}`, '-DVCPKG_TARGET_TRIPLET=x64-windows'], { stdio: 'inherit' });
+const mac = process.platform === 'darwin';
+const architecture = process.env.NOVEL_MAC_ARCH || process.arch;
+if (mac && !['arm64', 'x64'].includes(architecture)) throw new Error(`Unsupported Mac architecture: ${architecture}`);
+const configureArguments = ['-S', native, '-B', path.join(native, 'build'), `-DCMAKE_TOOLCHAIN_FILE=${toolchain}`, `-DVCPKG_INSTALLED_DIR=${path.join(native, 'vcpkg_installed')}`,
+  `-DVCPKG_TARGET_TRIPLET=${mac ? `${architecture}-osx-dynamic` : 'x64-windows'}`];
+if (mac) configureArguments.push('-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
+  `-DVCPKG_HOST_TRIPLET=${architecture}-osx`, `-DCMAKE_OSX_ARCHITECTURES=${architecture === 'arm64' ? 'arm64' : 'x86_64'}`,
+  `-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${path.join(native, 'build', 'Release')}`);
+const configure = spawnSync('cmake', configureArguments, { stdio: 'inherit' });
 if (configure.status !== 0) finish(configure, 'configure');
 else {
   const build = spawnSync('cmake', ['--build', path.join(native, 'build'), '--config', 'Release'], { stdio: 'inherit' });

@@ -30,8 +30,9 @@ let DATA_ROOT = layout.dataRoot;
 let ASSETS_ROOT = layout.assetsRoot;
 let NATIVE_PACKAGES_ROOT = layout.buildRoot;
 const CATALOG_FILE = path.join(EDIT_ROOT, 'catalog.txt');
-const NATIVE_EXE = path.join(REPO_ROOT, 'native', 'build', 'Release', 'novel_player.exe');
-const IMAGE_CHECK_EXE = path.join(REPO_ROOT, 'native', 'build', 'Release', 'check_image.exe');
+const { nativeExecutable } = require('../tools/native-paths');
+const NATIVE_EXE = nativeExecutable(REPO_ROOT, 'novel_player');
+const IMAGE_CHECK_EXE = nativeExecutable(REPO_ROOT, 'check_image');
 let nativeBuildInFlight = null;
 const nativeDebugPlayers = new Map();
 
@@ -68,30 +69,13 @@ const CONTENT_TYPES = {
   '.webm': 'video/webm',
 };
 const HIDDEN_BROWSE = new Set(['$recycle.bin', 'system volume information', 'node_modules']);
-const DEFAULT_PLAYER_UI_THEME = Object.freeze({
-  version: 1,
-  screen: {
-    width: DEFAULT_CANVAS.width,
-    height: DEFAULT_CANVAS.height,
-    backdrop: { bottomFog: { enabled: false, color: [255, 250, 253, 255], height: 300 } },
-  },
-  dialog: {
-    image: '', opacity: DEFAULT_PRESENTATION_DEFAULTS.dialog.opacity, x: 48, y: 500, width: 1184, height: 190,
-    message: { x: 28, y: 48, width: 1128, height: 112, size: 24, color: [255, 255, 255, 255] },
-    nameplate: {
-      x: 24, y: -46, width: 240, height: 40, image: '',
-      text: { x: 0, y: 0, width: 240, height: 40, size: 22, color: [255, 255, 255, 255] },
-    },
-  },
-  choices: {
-    x: 330, y: 220, width: 620, height: 240, itemHeight: 48, gap: 10, image: '', activeImage: '',
-    text: { x: 24, y: 0, width: 572, height: 48, size: 20, color: [255, 255, 255, 255] },
-  },
-  layers: { background: 0, video: 1, character: 2, image: 3, fog: 4, dialogue: 5, controls: 6, menu: 7 },
-  audio: { ...DEFAULT_PRESENTATION_DEFAULTS.audio },
-});
+const { DEFAULT_PLAYER_UI_THEME } = require('../shared/player-ui-defaults');
 
 function validatePlayerUiTheme(theme) {
+  const ids = new Set(['', ...require('../shared/font-catalog').fonts.map(font => font.id)]);
+  for (const id of [theme?.font, theme?.dialog?.message?.font, theme?.dialog?.nameplate?.text?.font, theme?.choices?.text?.font]) {
+    if (id !== undefined && !ids.has(id)) throw Error('Unknown player font');
+  }
   const geometry = [
     [['screen', 'width'], 320, 4096], [['screen', 'height'], 180, 4096],
     [['screen', 'backdrop', 'bottomFog', 'height'], 0, 4096],
@@ -565,7 +549,7 @@ async function prepareProject() {
   await rebuildProjectIndexes();
 }
 
-async function openProjectFolder(requested, create = false) {
+async function openProjectFolder(requested, create = false, emptyOnly = false) {
   if (typeof requested !== 'string' || !requested.trim()) throw new Error('作品フォルダーを指定してください。');
   const resolved = path.resolve(requested.trim());
   if (isEditorTree(resolved)) throw new Error('エディター本体のフォルダーは作品として開けません。Title など別の作品フォルダーを選んでください。');
@@ -577,6 +561,7 @@ async function openProjectFolder(requested, create = false) {
     stat = await fs.stat(resolved);
   }
   if (!stat.isDirectory()) throw new Error('フォルダーを指定してください。');
+  if (create && emptyOnly && (await fs.readdir(resolved)).length) throw new Error('このフォルダーには既にファイルがあります。空のフォルダーか、新しいフォルダーのパスを指定してください。');
   if (!looksLikeProject(resolved) && !create) {
     const error = new Error('作品フォルダーではありません。setting.txt があるフォルダーを選んでください。');
     error.needsCreate = true;
@@ -1872,6 +1857,14 @@ async function projectBuildStatus(name) {
 }
 
 async function serveStatic(response, pathname) {
+  if (pathname === '/shared/font-catalog.js' || /^\/shared\/fonts\/[A-Za-z0-9-]+\.(ttf|txt)$/.test(pathname)) {
+    const name = path.basename(pathname);
+    const { fonts } = require('../shared/font-catalog');
+    if (name !== 'font-catalog.js' && !fonts.some(font => font.file === name || font.license === name)) { text(response, 404, 'Font not found'); return; }
+    const file = path.join(REPO_ROOT, 'shared', name === 'font-catalog.js' ? name : `fonts/${name}`);
+    response.writeHead(200, { 'Content-Type': name.endsWith('.ttf') ? 'font/ttf' : name.endsWith('.js') ? 'application/javascript' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache' });
+    response.end(await fs.readFile(file)); return;
+  }
   if (pathname === '/asset' || pathname.startsWith('/asset/')) {
     let relative;
     try { relative = decodeURIComponent(pathname.slice('/asset/'.length)); }
@@ -1904,8 +1897,8 @@ async function serveStatic(response, pathname) {
     }
     return;
   }
-  const relative = pathname === '/' ? 'index.html' : pathname.slice(1);
-  if (!['index.html', 'editor.js', 'ui-settings.js', 'styles.css', 'scrollbars.css', 'player.html', 'player.js', 'runtime.js', 'screen-document.js', 'save-store.js', 'player.css', 'flow.html', 'flow.js', 'flow-layout.js', 'flow.css', 'engine.html', 'assets/desktop-icon.png', 'shared/formatter.js', 'docs/tds-language-and-editor-guide.md', 'vendor/prism/prism-core.min.js', 'vendor/prism/prism-markup.min.js', 'vendor/prism/prism-css.min.js'].includes(relative)) {
+  const relative = pathname === '/' ? 'start.html' : pathname.slice(1);
+  if (!['start.html', 'start.js', 'start.css', 'theme.css', 'index.html', 'editor.js', 'ui-settings.js', 'styles.css', 'scrollbars.css', 'player.html', 'player.js', 'runtime.js', 'dialogue-text.js', 'screen-document.js', 'save-store.js', 'player.css', 'flow.html', 'flow.js', 'flow-layout.js', 'flow.css', 'engine.html', 'assets/desktop-icon.png', 'shared/formatter.js', 'docs/tds-language-and-editor-guide.md', 'vendor/prism/prism-core.min.js', 'vendor/prism/prism-markup.min.js', 'vendor/prism/prism-css.min.js'].includes(relative)) {
     text(response, 404, '要求されたファイルが見つかりません');
     return;
   }
@@ -2010,6 +2003,19 @@ async function handleApiInProjectContext(request, response, url) {
     try { return json(response, 200, await playerUiTheme()); }
     catch (error) { return json(response, 400, { error: error instanceof Error ? error.message : String(error) }); }
   }
+  if (request.method === 'GET' && url.pathname === '/api/ui-preview-frames') {
+    try {
+      const { collectUiPreviewFrames } = require('../tools/ui-preview');
+      const theme = await playerUiTheme();
+      const analysis = await createProjectAnalysisContext();
+      const result = await collectUiPreviewFrames({ entry: layout.settings.start_file, theme: theme.theme, load: async name => {
+        const normalized = sceneName(name); if (!normalized) throw Error('シナリオのパスが不正です');
+        const source = await fs.readFile(await safeScenePath(normalized), 'utf8');
+        const program = await compileSource(source, normalized, analysis); program.sourceFile = normalized; return program;
+      } });
+      return json(response, 200, result);
+    } catch (error) { return json(response, 400, { error: error.message }); }
+  }
   if (request.method === 'PUT' && url.pathname === '/api/player-ui') {
     try {
       const body = await readJson(request);
@@ -2035,7 +2041,8 @@ async function handleApiInProjectContext(request, response, url) {
   if (request.method === 'POST' && url.pathname === '/api/project/open') {
     const body = await readJson(request);
     if (body.create !== undefined && typeof body.create !== 'boolean') return json(response, 400, { error: 'create は boolean で指定してください。' });
-    try { return json(response, 200, { ok: true, ...(await openProjectFolder(body.path, body.create === true)) }); }
+    if (body.emptyOnly !== undefined && typeof body.emptyOnly !== 'boolean') return json(response, 400, { error: 'emptyOnly は boolean で指定してください。' });
+    try { return json(response, 200, { ok: true, ...(await openProjectFolder(body.path, body.create === true, body.emptyOnly === true)) }); }
     catch (error) {
       const payload = { error: error instanceof Error ? error.message : String(error) };
       if (error?.needsCreate) { payload.needsCreate = true; payload.projectRoot = error.projectRoot; payload.isEmpty = error.isEmpty; return json(response, 409, payload); }

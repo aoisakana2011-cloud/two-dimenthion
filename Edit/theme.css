@@ -1,0 +1,23 @@
+/* Shared editor surfaces, including embedded editors and Scene Flow. */
+:root {
+  --surface-canvas: #141414;
+  --surface-panel: #101010;
+  --surface-raised: #1b1b1d;
+  --surface-input: #171719;
+  --surface-control: #202023;
+  --surface-hover: #262629;
+  --surface-selected: #2e3035;
+  --surface-selected-accent: #1d3243;
+  --surface-related: #24282d;
+  --surface-warning: #211e17;
+  --surface-error: #291c20;
+  --surface-panel-translucent: #101010e8;
+  --surface-raised-translucent: #1b1b1df5;
+  --border-subtle: #262629;
+  --border-strong: #38383d;
+  --action-background: #0b5688;
+  --action-hover: #0d639d;
+  --scrollbar-thumb: #49494f;
+  --scrollbar-thumb-hover: #5b5b63;
+  --scrollbar-thumb-active: #6b6b73;
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "initial": "title",
+  "saveId": "test-coastal-bookshop-v1",
+  "stylesheet": "screens/shared.css",
+  "screens": {
+    "title": {
+      "background": "bg/sea.png",
+      "template": "screens/title.html"
+    },
+    "about": {
+      "background": "bg/bookshop.png",
+      "template": "screens/about.html"
+    }
+  }
+}

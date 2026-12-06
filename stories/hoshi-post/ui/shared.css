@@ -1,0 +1,172 @@
+.page { position:relative; width:1280px; height:720px; color:#fff2eb; }
+.veil { position:absolute; left:0; top:0; width:1280px; height:720px; background-color:rgba(5,11,20,0.91); }
+.title-veil { position:absolute; left:0; top:0; width:650px; height:720px; background-color:rgba(5,11,20,0.68); }
+.brand-line { position:absolute; left:64px; top:60px; width:470px; height:24px; color:#f3a2b1; font-size:12px; }
+.title-first { position:absolute; left:60px; top:126px; width:600px; height:74px; font-size:53px; color:#fff2eb; }
+.title-last { position:absolute; left:58px; top:202px; width:520px; height:100px; font-size:82px; color:#fff2eb; }
+.title-rule { position:absolute; left:64px; top:321px; width:326px; height:1px; background-color:#d87592; }
+.tagline { position:absolute; left:64px; top:341px; width:505px; height:28px; color:#f2d9da; font-size:17px; }
+.title-actions { position:absolute; left:64px; top:257px; width:430px; height:205px; }
+.button { position:relative; height:46px; background-color:#502a3b; color:#dcd9cd; border:1px solid #995b70; font-size:17px; text-align:center; }
+.button:hover,.button:focus-visible { background-color:#783d58; color:#fff6df; border:1px solid #f3a2b1; }
+.primary { background-color:#f3a2b1; border:1px solid #ffd6a5; color:#321b2a; }
+.primary:hover,.primary:focus-visible { background-color:#ffc3ae; border:1px solid #fff0c8; color:#301821; }
+.title-start { position:absolute; left:0; top:0; width:400px; height:56px; font-size:22px; }
+.title-load { position:absolute; left:0; top:70px; width:400px; height:48px; }
+.title-system { position:absolute; left:0; top:136px; width:124px; height:40px; font-size:14px; }
+.title-about { position:absolute; left:138px; top:136px; width:124px; height:40px; font-size:14px; }
+.title-quit { position:absolute; left:276px; top:136px; width:124px; height:40px; font-size:14px; }
+.edition { position:absolute; left:64px; top:658px; width:520px; height:20px; font-size:12px; color:#d4b4bd; }
+.corner-note { position:absolute; right:48px; bottom:40px; width:400px; height:26px; color:#d7c8ab; font-size:13px; text-align:right; }
+.kicker { position:absolute; left:64px; top:38px; width:550px; height:20px; font-size:11px; color:#f3a2b1; }
+.heading { position:absolute; left:62px; top:65px; width:840px; height:55px; font-size:34px; color:#fff2eb; }
+.top-rule { position:absolute; left:64px; top:123px; width:1152px; height:1px; background-color:#384850; }
+.top-nav { position:absolute; right:64px; top:67px; width:330px; height:40px; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.nav-button { height:40px; font-size:13px; }
+.footer { position:absolute; left:64px; top:648px; width:1152px; height:44px; }
+.back { position:absolute; left:0; top:0; width:180px; height:42px; font-size:15px; }
+.home { position:absolute; right:0; top:0; width:180px; height:42px; font-size:15px; }
+.footer-note { position:absolute; left:216px; top:12px; width:720px; height:24px; font-size:12px; color:#e0b9c4; }
+.pages { position:absolute; left:64px; top:145px; width:848px; height:34px; display:grid; grid-template-columns:repeat(10,1fr); gap:8px; }
+.page-button { position:relative; height:34px; background-color:#502a3b; border:1px solid #995b70; color:#aab9c1; font-size:13px; text-align:center; }
+.page-button:hover,.page-button:focus-visible { background-color:#783d58; border:1px solid #f3a2b1; color:#fff5e8; }
+.slot-page-active { background-color:#aa566a; border:1px solid #f3a2b1; color:#fff5e8; }
+.slot-grid { position:absolute; left:64px; top:200px; width:848px; height:348px; display:grid; grid-template-columns:repeat(3,1fr); grid-auto-rows:164px; gap:16px; }
+.slot-card { position:relative; width:100%; height:164px; background-color:#402538; border:1px solid #965b70; color:#fff2eb; text-align:left; }
+.slot-card:hover,.slot-card:focus-visible { background-color:#66334a; border:1px solid #f3a2b1; }
+.slot-number { position:absolute; left:14px; top:12px; width:110px; height:20px; color:#f3a2b1; font-size:13px; }
+.slot-status { position:absolute; right:12px; top:12px; width:124px; height:20px; color:#8a9ea8; font-size:11px; text-align:right; }
+.slot-placeholder { position:absolute; left:14px; top:52px; width:80px; height:65px; background-color:#142939; color:#6e8794; font-size:11px; text-align:center; padding-top:23px; }
+.slot-thumbnail { position:absolute; left:14px; top:52px; width:80px; height:65px; object-fit:cover; }
+.slot-speaker { position:absolute; left:108px; top:48px; width:150px; height:20px; color:#dad6c9; font-size:14px; }
+.slot-text { position:absolute; left:108px; top:73px; width:150px; height:45px; color:#afbcc1; font-size:12px; line-height:1.5; }
+.slot-date { position:absolute; left:14px; top:135px; width:244px; height:16px; color:#748995; font-size:10px; }
+.slot-help { position:absolute; left:64px; top:574px; width:848px; height:42px; color:#e0b9c4; font-size:13px; }
+.slot-aside { position:absolute; left:948px; top:146px; width:268px; height:460px; background-color:#402538; border:1px solid #965b70; }
+.aside-title { position:absolute; left:20px; top:20px; width:228px; height:24px; color:#f3a2b1; font-size:16px; }
+.slot-summary { position:absolute; left:20px; top:60px; width:228px; height:58px; font-size:13px; color:#bac5c7; }
+.slot-commit { position:absolute; left:20px; top:132px; width:228px; height:48px; font-size:16px; }
+.slot-copy { position:absolute; left:20px; top:198px; width:108px; height:40px; font-size:13px; }
+.slot-move { position:absolute; left:140px; top:198px; width:108px; height:40px; font-size:13px; }
+.slot-lock { position:absolute; left:20px; top:254px; width:228px; height:40px; font-size:14px; }
+.slot-delete { position:absolute; left:20px; top:310px; width:228px; height:40px; font-size:14px; color:#cea29b; }
+.aside-note { position:absolute; left:20px; top:378px; width:228px; height:58px; color:#748995; font-size:12px; line-height:1.6; }
+.pause-grid { position:absolute; left:64px; top:166px; width:800px; height:280px; display:grid; grid-template-columns:repeat(2,1fr); grid-auto-rows:62px; gap:14px; }
+.pause-action { height:62px; font-size:19px; }
+.pause-caption { position:absolute; left:64px; top:486px; width:800px; height:74px; font-size:16px; line-height:1.8; color:#a6b5bc; }
+.pause-side { position:absolute; left:952px; top:185px; width:242px; height:285px; background-color:#402538; border:1px solid #965b70; }
+.pause-side-title { position:absolute; left:20px; top:20px; width:200px; height:25px; color:#f3a2b1; font-size:16px; }
+.pause-side-text { position:absolute; left:20px; top:65px; width:200px; height:190px; font-size:14px; line-height:1.9; color:#a6b5bc; }
+.log-list { position:absolute; left:64px; top:154px; width:1152px; height:452px; color:#e6e2d7; font-size:18px; line-height:1.9; background-color:#0c1926; padding:22px; border:1px solid #965b70; }
+.settings { position:absolute; left:64px; top:166px; width:840px; height:440px; }
+.setting-row { position:relative; width:840px; height:74px; }
+.setting-label { position:absolute; left:0; top:10px; width:230px; height:23px; color:#dedbcc; font-size:17px; }
+.setting-help { position:absolute; left:0; top:41px; width:248px; height:20px; color:#748995; font-size:11px; }
+.slider { position:absolute; left:308px; top:18px; width:474px; height:24px; accent-color:#f3a2b1; }
+.option-pair { position:absolute; left:306px; top:12px; width:476px; height:40px; display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+.option-triple { position:absolute; left:306px; top:12px; width:476px; height:40px; display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+.option-button { height:40px; font-size:14px; }
+.option-selected { background-color:#aa566a; border:1px solid #f3a2b1; color:#fff1d1; }
+.settings-side { position:absolute; left:948px; top:166px; width:268px; height:440px; background-color:#402538; border:1px solid #965b70; }
+.settings-side-title { position:absolute; left:20px; top:20px; width:228px; height:26px; color:#f3a2b1; font-size:16px; }
+.settings-side-copy { position:absolute; left:20px; top:68px; width:228px; height:235px; color:#a6b5bc; font-size:14px; line-height:2; }
+.reset { position:absolute; left:20px; top:363px; width:228px; height:42px; font-size:14px; }
+.about-text { position:absolute; left:64px; top:166px; width:718px; height:394px; color:#c5cec9; font-size:20px; line-height:2; }
+.about-title { position:absolute; left:862px; top:185px; width:330px; height:55px; color:#f3a2b1; font-size:28px; }
+.about-data { position:absolute; left:868px; top:273px; width:320px; height:190px; color:#a6b5bc; font-size:16px; line-height:2.2; }
+
+.save-slot-selected { background-color:#283a40; border:1px solid #f3a2b1; }
+
+/* Static button labels are baked into PNG button artwork. */
+.art-0c3b8d3e { background-image:url("ui/button-art/0c3b8d3e.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-0c3b8d3e:hover, .art-0c3b8d3e:focus-visible { background-image:url("ui/button-art/0c3b8d3e-active.png"); }
+.art-0f5a50c1 { background-image:url("ui/button-art/0f5a50c1.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-0f5a50c1:hover, .art-0f5a50c1:focus-visible { background-image:url("ui/button-art/0f5a50c1-active.png"); }
+.art-107eb10d { background-image:url("ui/button-art/107eb10d.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-107eb10d:hover, .art-107eb10d:focus-visible { background-image:url("ui/button-art/107eb10d-active.png"); }
+.art-18ed6422 { background-image:url("ui/button-art/18ed6422.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-18ed6422:hover, .art-18ed6422:focus-visible { background-image:url("ui/button-art/18ed6422-active.png"); }
+.art-19ed65b5 { background-image:url("ui/button-art/19ed65b5.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-19ed65b5:hover, .art-19ed65b5:focus-visible { background-image:url("ui/button-art/19ed65b5-active.png"); }
+.art-1aed6748 { background-image:url("ui/button-art/1aed6748.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-1aed6748:hover, .art-1aed6748:focus-visible { background-image:url("ui/button-art/1aed6748-active.png"); }
+.art-1beb2a44 { background-image:url("ui/button-art/1beb2a44.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-1beb2a44:hover, .art-1beb2a44:focus-visible { background-image:url("ui/button-art/1beb2a44-active.png"); }
+.art-1bed68db { background-image:url("ui/button-art/1bed68db.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-1bed68db:hover, .art-1bed68db:focus-visible { background-image:url("ui/button-art/1bed68db-active.png"); }
+.art-1ced6a6e { background-image:url("ui/button-art/1ced6a6e.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-1ced6a6e:hover, .art-1ced6a6e:focus-visible { background-image:url("ui/button-art/1ced6a6e-active.png"); }
+.art-1ded6c01 { background-image:url("ui/button-art/1ded6c01.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-1ded6c01:hover, .art-1ded6c01:focus-visible { background-image:url("ui/button-art/1ded6c01-active.png"); }
+.art-1eed6d94 { background-image:url("ui/button-art/1eed6d94.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-1eed6d94:hover, .art-1eed6d94:focus-visible { background-image:url("ui/button-art/1eed6d94-active.png"); }
+.art-1fed6f27 { background-image:url("ui/button-art/1fed6f27.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-1fed6f27:hover, .art-1fed6f27:focus-visible { background-image:url("ui/button-art/1fed6f27-active.png"); }
+.art-20ed70ba { background-image:url("ui/button-art/20ed70ba.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-20ed70ba:hover, .art-20ed70ba:focus-visible { background-image:url("ui/button-art/20ed70ba-active.png"); }
+.art-21df70b1 { background-image:url("ui/button-art/21df70b1.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-21df70b1:hover, .art-21df70b1:focus-visible { background-image:url("ui/button-art/21df70b1-active.png"); }
+.art-2d2a5836 { background-image:url("ui/button-art/2d2a5836.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-2d2a5836:hover, .art-2d2a5836:focus-visible { background-image:url("ui/button-art/2d2a5836-active.png"); }
+.art-3de493ce { background-image:url("ui/button-art/3de493ce.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-3de493ce:hover, .art-3de493ce:focus-visible { background-image:url("ui/button-art/3de493ce-active.png"); }
+.art-4d87f850 { background-image:url("ui/button-art/4d87f850.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-4d87f850:hover, .art-4d87f850:focus-visible { background-image:url("ui/button-art/4d87f850-active.png"); }
+.art-5d611b40 { background-image:url("ui/button-art/5d611b40.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-5d611b40:hover, .art-5d611b40:focus-visible { background-image:url("ui/button-art/5d611b40-active.png"); }
+.art-5ff06058 { background-image:url("ui/button-art/5ff06058.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-5ff06058:hover, .art-5ff06058:focus-visible { background-image:url("ui/button-art/5ff06058-active.png"); }
+.art-60247c44 { background-image:url("ui/button-art/60247c44.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-60247c44:hover, .art-60247c44:focus-visible { background-image:url("ui/button-art/60247c44-active.png"); }
+.art-60b6bd2b { background-image:url("ui/button-art/60b6bd2b.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-60b6bd2b:hover, .art-60b6bd2b:focus-visible { background-image:url("ui/button-art/60b6bd2b-active.png"); }
+.art-64cf2035 { background-image:url("ui/button-art/64cf2035.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-64cf2035:hover, .art-64cf2035:focus-visible { background-image:url("ui/button-art/64cf2035-active.png"); }
+.art-6eecc800 { background-image:url("ui/button-art/6eecc800.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-6eecc800:hover, .art-6eecc800:focus-visible { background-image:url("ui/button-art/6eecc800-active.png"); }
+.art-71b42d62 { background-image:url("ui/button-art/71b42d62.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-71b42d62:hover, .art-71b42d62:focus-visible { background-image:url("ui/button-art/71b42d62-active.png"); }
+.art-74400cb2 { background-image:url("ui/button-art/74400cb2.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-74400cb2:hover, .art-74400cb2:focus-visible { background-image:url("ui/button-art/74400cb2-active.png"); }
+.art-7ddc98e1 { background-image:url("ui/button-art/7ddc98e1.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-7ddc98e1:hover, .art-7ddc98e1:focus-visible { background-image:url("ui/button-art/7ddc98e1-active.png"); }
+.art-860ef1aa { background-image:url("ui/button-art/860ef1aa.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-860ef1aa:hover, .art-860ef1aa:focus-visible { background-image:url("ui/button-art/860ef1aa-active.png"); }
+.art-86109dd0 { background-image:url("ui/button-art/86109dd0.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-86109dd0:hover, .art-86109dd0:focus-visible { background-image:url("ui/button-art/86109dd0-active.png"); }
+.art-892c9cf8 { background-image:url("ui/button-art/892c9cf8.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-892c9cf8:hover, .art-892c9cf8:focus-visible { background-image:url("ui/button-art/892c9cf8-active.png"); }
+.art-8c87e9c7 { background-image:url("ui/button-art/8c87e9c7.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-8c87e9c7:hover, .art-8c87e9c7:focus-visible { background-image:url("ui/button-art/8c87e9c7-active.png"); }
+.art-8f524fb5 { background-image:url("ui/button-art/8f524fb5.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-8f524fb5:hover, .art-8f524fb5:focus-visible { background-image:url("ui/button-art/8f524fb5-active.png"); }
+.art-9c799975 { background-image:url("ui/button-art/9c799975.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-9c799975:hover, .art-9c799975:focus-visible { background-image:url("ui/button-art/9c799975-active.png"); }
+.art-a1a335f9 { background-image:url("ui/button-art/a1a335f9.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-a1a335f9:hover, .art-a1a335f9:focus-visible { background-image:url("ui/button-art/a1a335f9-active.png"); }
+.art-a9629697 { background-image:url("ui/button-art/a9629697.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-a9629697:hover, .art-a9629697:focus-visible { background-image:url("ui/button-art/a9629697-active.png"); }
+.art-bcd0c8b7 { background-image:url("ui/button-art/bcd0c8b7.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-bcd0c8b7:hover, .art-bcd0c8b7:focus-visible { background-image:url("ui/button-art/bcd0c8b7-active.png"); }
+.art-c649c0cf { background-image:url("ui/button-art/c649c0cf.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-c649c0cf:hover, .art-c649c0cf:focus-visible { background-image:url("ui/button-art/c649c0cf-active.png"); }
+.art-d10babba { background-image:url("ui/button-art/d10babba.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-d10babba:hover, .art-d10babba:focus-visible { background-image:url("ui/button-art/d10babba-active.png"); }
+.art-d23179c8 { background-image:url("ui/button-art/d23179c8.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-d23179c8:hover, .art-d23179c8:focus-visible { background-image:url("ui/button-art/d23179c8-active.png"); }
+.art-da4a85b8 { background-image:url("ui/button-art/da4a85b8.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-da4a85b8:hover, .art-da4a85b8:focus-visible { background-image:url("ui/button-art/da4a85b8-active.png"); }
+.art-de23a193 { background-image:url("ui/button-art/de23a193.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-de23a193:hover, .art-de23a193:focus-visible { background-image:url("ui/button-art/de23a193-active.png"); }
+.art-e5c299c3 { background-image:url("ui/button-art/e5c299c3.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-e5c299c3:hover, .art-e5c299c3:focus-visible { background-image:url("ui/button-art/e5c299c3-active.png"); }
+.art-f8a00b47 { background-image:url("ui/button-art/f8a00b47.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-f8a00b47:hover, .art-f8a00b47:focus-visible { background-image:url("ui/button-art/f8a00b47-active.png"); }
+.art-fa0c542d { background-image:url("ui/button-art/fa0c542d.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-fa0c542d:hover, .art-fa0c542d:focus-visible { background-image:url("ui/button-art/fa0c542d-active.png"); }
+.art-fbd0c9bf { background-image:url("ui/button-art/fbd0c9bf.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-fbd0c9bf:hover, .art-fbd0c9bf:focus-visible { background-image:url("ui/button-art/fbd0c9bf-active.png"); }
+.art-fc144586 { background-image:url("ui/button-art/fc144586.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-fc144586:hover, .art-fc144586:focus-visible { background-image:url("ui/button-art/fc144586-active.png"); }
+.art-fe9f416a { background-image:url("ui/button-art/fe9f416a.png"); background-size:100% 100%; border-color:transparent; color:transparent; }
+.art-fe9f416a:hover, .art-fe9f416a:focus-visible { background-image:url("ui/button-art/fe9f416a-active.png"); }

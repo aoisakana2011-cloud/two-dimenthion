@@ -175,7 +175,7 @@ Theme geometry and text sizes are validated on the server before `PUT /api/playe
 Editorの共有screen authoring workflowは `test/game-screen-authoring.browser.cjs` で独立して検査する。Browser上でHTML編集、Tab/Shift+Tabのdialog内移動、不正actionのlive validation、失敗後のsource/dialog保持とAPI側の未書込、修正sourceの保存、Playerでの再読込を確認する。NativeのSDL再生経路は `test/game-screens-native.cjs` で別に検査し、このEditor失敗状態fixture自体をNative packageへ渡すend-to-end検査とは区別する。
 ## 起動時の表示とstory entry
 
-TDSから`start()`を呼び出すと、Playerはinitial front-end screenを表示して待機する。start actionの後、同じTDS実行を呼び出し位置から再開する。launch時や完了時にinitial screenを自動描画することはなく、明示的な`start()`だけがscreenを開く。到達可能なscene pathが`goto`も`start()`も実行せず終了する場合、Buildはwarningを出して処理を止める。BrowserのContinueは選択したsave位置でPlayerを再読み込みする。NativeのContinueは、initial screen内で待機中のRuntimeへsaveを渡し、新規entryへ進まず保存済みのfile、scene、source lineから再開する。Browser/Nativeのruntime動作は[startup-flow.md](startup-flow.md)を参照。
+TDSから`screen title`を呼び出すと、Playerはinitial front-end screenを表示して待機する。start actionの後、同じTDS実行を呼び出し位置から再開する。launch時や完了時にinitial screenを自動描画することはなく、明示的な`screen title`だけがscreenを開く。到達可能なsceneの末尾へ進む経路がある場合、Buildは`scene-missing-transition` errorで停止する。`screen title`は復帰するため、画面表示後も`goto`による遷移が必要になる。BrowserのContinueは選択したsave位置でPlayerを再読み込みする。NativeのContinueは、initial screen内で待機中のRuntimeへsaveを渡し、新規entryへ進まず保存済みのfile、scene、source lineから再開する。Browser/Nativeのruntime動作は[startup-flow.md](startup-flow.md)を参照。
 
 
 ## Escape操作

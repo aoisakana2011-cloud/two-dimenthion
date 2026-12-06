@@ -1,32 +1,15 @@
-<main class="title-screen">
-  <nav class="title-menu" aria-label="タイトルメニュー">
-    <button class="title-item" id="title-start" data-action="start" aria-label="はじめから">
-      <span class="title-main">はじめから</span>
-      <span class="title-sub">物語をはじめる</span>
-    </button>
-    <button class="title-item" id="title-load" data-action="load" aria-label="ロード">
-      <span class="title-main">ロード</span>
-      <span class="title-sub">記録を読み込む</span>
-    </button>
-    <button class="title-item" id="title-system" data-action="open-screen" data-target="system" aria-label="環境設定">
-      <span class="title-main">環境設定</span>
-      <span class="title-sub">音・表示・操作</span>
-    </button>
-    <button class="title-item" id="title-gallery" data-action="open-screen" data-target="gallery" aria-label="ギャラリー">
-      <span class="title-main">ギャラリー</span>
-      <span class="title-sub">背景を眺める</span>
-    </button>
-    <button class="title-item" id="title-extra" data-action="open-screen" data-target="extra" aria-label="おまけ">
-      <span class="title-main">おまけ</span>
-      <span class="title-sub">思い出のページ</span>
-    </button>
-    <button class="title-item" id="title-quit" data-action="quit" aria-label="終了">
-      <span class="title-main">終了</span>
-      <span class="title-sub">ゲームを閉じる</span>
-    </button>
-    <button class="title-item" id="title-about" data-action="open-screen" data-target="about" aria-label="作品情報">
-      <span class="title-main">作品情報</span>
-      <span class="title-sub">この物語について</span>
-    </button>
+<main class="cover-screen">
+  <div class="cover-veil" aria-hidden="true"></div>
+  <div class="cover-rule" aria-hidden="true"></div>
+  <nav class="cover-menu" aria-label="Title menu">
+    <button id="title-start" class="cover-button cover-action-title-start" data-action="start" aria-label="はじめから"></button>
+    <button id="title-continue" class="cover-button cover-action-title-continue" data-action="continue" aria-label="つづきから"></button>
+    <button id="title-load" class="cover-button cover-action-title-load" data-action="load" aria-label="記録からロード"></button>
+    <button id="title-system" class="cover-button cover-action-title-system" data-action="open-screen" data-target="system" aria-label="環境設定"></button>
+    <button id="title-gallery" class="cover-button cover-action-title-gallery" data-action="open-screen" data-target="gallery" aria-label="ギャラリー"></button>
+    <button id="title-extra" class="cover-button cover-action-title-extra" data-action="open-screen" data-target="extra" aria-label="おまけ"></button>
+    <button id="title-about" class="cover-button cover-action-title-about" data-action="open-screen" data-target="about" aria-label="作品情報"></button>
+    <button id="title-quit" class="cover-button cover-action-title-quit" data-action="quit" aria-label="終了"></button>
   </nav>
+  <small class="cover-edition">VISUAL NOVEL / SUMMER STORIES</small>
 </main>

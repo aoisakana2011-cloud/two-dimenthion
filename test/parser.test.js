@@ -1489,7 +1489,16 @@ test('parses aliased module imports and qualified function calls', () => {
   assert.deepEqual(parse('include as as items').includes.map(({ path, alias }) => ({ path, alias })), [{ path: 'as', alias: 'items' }]);
   assert.equal(script.scenes[0].body[0].initial.name, 'nt.add');
   assert.equal(script.scenes[0].body[1].name, 'nt.log');
-  assert.throws(() => parse('include "math.tds"'), /'as' が必要です/);
+  assert.equal(parse('include "math.tds"').includes[0].alias, 'math');
+  assert.equal(parse('include std/math.tds').includes[0].alias, 'math');
+  assert.equal(parse('include std/motion/walk.tds').includes[0].alias, 'walk');
+  assert.equal(parse('include std*').includes[0].path, 'std*');
+  assert.equal(parse('include std *').includes[0].path, 'std*');
+  assert.equal(parse('include std\t*').includes[0].path, 'std*');
+  assert.throws(() => parse('include std* as all'), /as/);
+  assert.throws(() => parse('include std/*.tds'), /std\*/);
+  assert.throws(() => parse('include chapter-1.tds'), /as/);
+  assert.equal(parse('include chapter-1.tds as chapter').includes[0].alias, 'chapter');
   assert.throws(() => parse('include a.tds as math\ninclude b.tds as math'), /include alias 'math' \u306f\u3059\u3067\u306b\u4f7f\u7528/);
   assert.throws(() => parse('fn character() -> none {}'), /reserved|識別子|character/i);
 });

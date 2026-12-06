@@ -1574,7 +1574,11 @@ class Compiler {
             }
             case 'set': return { op: 'set', target: this.assignable(statement.target), value: this.expr(statement.value) };
             case 'unset': return { op: 'unset', target: this.assignable(statement.target) };
-            case 'command': return { op: 'command', name: statement.name, args: statement.args.map((v) => this.expr(v)) };
+            case 'command':
+                // Preserve the package's screen suspension/resume protocol in both players.
+                if (statement.name === 'screen')
+                    return { op: 'call', name: 'start', args: [] };
+                return { op: 'command', name: statement.name, args: statement.args.map((v) => this.expr(v)) };
             case 'parallel': return { op: 'parallel', body: this.statements(statement.body) };
             case 'if': return {
                 op: 'if',

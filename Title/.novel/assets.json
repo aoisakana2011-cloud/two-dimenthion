@@ -1,4 +1,43 @@
 {
   "$schema": "./assets.schema.json",
-  "assets": []
+  "assets": [
+    {
+      "type": "bg",
+      "name": "near_home",
+      "path": "asset/bg/near_home.jpg",
+      "definedIn": "main.tds"
+    },
+    {
+      "type": "bg",
+      "name": "town",
+      "path": "asset/bg/town.jpg",
+      "definedIn": "main.tds"
+    },
+    {
+      "type": "bg",
+      "name": "seaside",
+      "path": "asset/bg/seaside.png",
+      "definedIn": "main.tds"
+    },
+    {
+      "type": "bgm",
+      "name": "morning",
+      "path": "asset/bgm/morning.mp3",
+      "definedIn": "main.tds"
+    },
+    {
+      "type": "char",
+      "name": "ayaka",
+      "pose": "normal",
+      "path": "asset/char/ayaka_normal_knee_v2.png",
+      "definedIn": "main.tds"
+    },
+    {
+      "type": "char",
+      "name": "ayaka",
+      "pose": "dere",
+      "path": "asset/char/ayaka_dere_knee.png",
+      "definedIn": "main.tds"
+    }
+  ]
 }

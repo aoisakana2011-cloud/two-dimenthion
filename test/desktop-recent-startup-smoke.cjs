@@ -90,8 +90,9 @@ async function main() {
       if (!page) await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(page, 'Electron opened the editor window');
-    assert.equal(new URL(page.url()).searchParams.has('welcome'), false, 'startup opens the ordinary editor');
-    assert.equal(await page.locator('#project-picker').count(), 0, 'the custom folder picker is removed');
+    await page.locator('#start-open').waitFor();
+    await page.locator('.recent-project').filter({ hasText: 'remembered-project' }).click();
+    await page.waitForURL('**/index.html?desktop=1');
     await page.waitForFunction(() => Boolean(document.querySelector('#scene-name')?.value));
 
     duplicateProcess = spawn(require('electron'), [`--remote-debugging-port=${await availablePort()}`, path.join(__dirname, '..', 'Edit', 'electron-main.js')], {

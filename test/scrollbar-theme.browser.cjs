@@ -53,7 +53,7 @@ async function main() {
       standardWidth: 'thin',
       webkitWidth: '9px',
       webkitHeight: '9px',
-      thumbColor: 'rgb(85, 85, 85)',
+      thumbColor: 'rgb(73, 73, 79)',
       thumbClip: 'content-box',
       thumbBorder: '2px',
       trackColor: 'rgba(0, 0, 0, 0)',
@@ -76,7 +76,7 @@ async function main() {
     }, 'custom minimap and intentionally hidden rails stay hidden');
 
     const flowPage = await browser.newPage({ viewport: { width: 1360, height: 900 } });
-    await flowPage.goto(`${base}/flow.html`);
+    await flowPage.goto(`${base}/flow.html?embedded=1`);
     await flowPage.locator('#graph').waitFor();
     assert.deepEqual(await inspect(flowPage, '#graph'), expected, 'Scene Flow canvas uses the shared scrollbar instead of a thicker local override');
     assert.deepEqual(await inspect(flowPage, '#details'), expected, 'Scene Flow details use the shared scrollbar');
@@ -84,7 +84,7 @@ async function main() {
     const playerPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await playerPage.goto(`${base}/player.html`);
     await playerPage.locator('#text').waitFor();
-    assert.deepEqual(await inspect(playerPage, '#text'), expected, 'player text uses the same neutral scrollbar');
+    assert.deepEqual(await inspect(playerPage, '#text'), { ...expected, thumbColor: 'rgb(85, 85, 85)' }, 'player text retains the neutral fallback without the editor theme');
 
     console.log('PASS scrollbar theme: editor, Scene Flow, and player; minimap, tabs, and compact diagnostics remain intentionally hidden');
   } finally {
