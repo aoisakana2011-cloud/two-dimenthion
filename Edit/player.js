@@ -31,6 +31,7 @@ async function renderUiPreviewFrame(frame) {
   if (update !== uiPreviewUpdate) return;
   $('speaker-text').textContent = frame.speaker;
   $('text').innerHTML = window.NovelDialogueText.render(frame.text);
+  spreadRubyText($('text'));
   $('choices').replaceChildren(...frame.choices.map(makeChoice));
   $('next').hidden = frame.choices.length > 0;
   document.body.dataset.previewFrame = frame.id;
@@ -262,6 +263,26 @@ function autoAdvanceDelay() {
   const speed = Number(userUiSettings['ui.autoSpeed'] ?? gameScreenConfig?.controlDefaults?.['ui.autoSpeed'] ?? 0.45);
   return Math.round(8500 - Math.max(0, Math.min(1, speed)) * 7600);
 }
+function applySayTextStyle(el, options) {
+  if (!el || !options) return () => {};
+  const backup = { fontSize: el.style.fontSize, opacity: el.style.opacity, color: el.style.color };
+  if (options.size > 0) {
+    const base = parseFloat(getComputedStyle(el).fontSize) || 16;
+    el.style.fontSize = `${base * options.size}px`;
+  }
+  if (options.alpha !== undefined) el.style.opacity = String(options.alpha);
+  if (options.color) el.style.color = options.color;
+  return () => { el.style.fontSize = backup.fontSize; el.style.opacity = backup.opacity; el.style.color = backup.color; };
+}
+function spreadRubyText(root) {
+  for (const ruby of root.querySelectorAll('ruby')) {
+    const rt = ruby.querySelector('rt');
+    if (!rt) continue;
+    const extra = ruby.getBoundingClientRect().width - rt.getBoundingClientRect().width;
+    const chars = Array.from(rt.textContent).length;
+    rt.style.letterSpacing = extra > 0.5 && chars > 0 ? `${extra / chars}px` : '';
+  }
+}
 async function revealDialogueText(fullText) {
   activeTextReveal?.();
   const richText = window.NovelDialogueText.parse(fullText);
@@ -272,6 +293,7 @@ async function revealDialogueText(fullText) {
   // Lay out the complete line once. Invisible future characters keep line
   // wrapping, ruby width, and decoration geometry stable during playback.
   root.innerHTML = window.NovelDialogueText.renderStreaming(richText);
+  spreadRubyText(root);
   root.scrollTop = 0;
   root.dataset.streaming = 'true'; root.setAttribute('aria-busy', 'true');
   const characters = [...root.querySelectorAll('[data-stream-index]')];
@@ -283,6 +305,7 @@ async function revealDialogueText(fullText) {
       if (finished) return;
       finished = true; cancelAnimationFrame(frame);
       root.innerHTML = window.NovelDialogueText.render(richText);
+      spreadRubyText(root);
       delete root.dataset.streaming; root.setAttribute('aria-busy', 'false');
       if (activeTextReveal === finish) activeTextReveal = null;
       resolve();
@@ -1100,7 +1123,7 @@ function showGameScreen(id, { push = true } = {}) {
         for (const entry of entries) {
           const row = document.createElement('div'); row.className = 'history-entry';
           if (entry.speaker) { const speaker = document.createElement('span'); speaker.className = 'history-speaker'; speaker.textContent = entry.speaker; row.append(speaker); }
-          const text = document.createElement('span'); text.className = 'history-text'; text.innerHTML = window.NovelDialogueText.render(entry.text); row.append(text); host.append(row);
+          const text = document.createElement('span'); text.className = 'history-text'; text.innerHTML = window.NovelDialogueText.render(entry.text); spreadRubyText(text); row.append(text); host.append(row);
         }
         requestAnimationFrame(() => { host.scrollTop = host.scrollHeight; });
       },
@@ -2023,20 +2046,23 @@ const runtime = new NovelRuntime.Runtime({
       dialogueHistory.push({ speaker, text: fullText });
       if (dialogueHistory.length > 500) dialogueHistory.shift();
       if (currentExecution?.key) seenSayLines.add(currentExecution.key);
-      if (skipActive) {
-        const skipAllowed = !settingOn('ui.skipUnseen') || currentExecution?.previouslySeen;
-        if (skipAllowed) { $('text').innerHTML = window.NovelDialogueText.render(fullText); return; }
-        skipActive = false;
-      }
-      await revealDialogueText(fullText);
-      const restoreOpacity = rt.sceneState.ui?.dialogOpacity ?? playerTheme?.dialog?.opacity ?? 1;
-      if (operation?.dialogOpacityTemporary) applyDialogOpacity(operation.dialogOpacity);
-      try { await new Promise(resolve => {
-        clearAutoAdvance();
-        $('next').onclick = () => { if (holdActive) return; clearAutoAdvance(); $('next').onclick = null; resolve(); };
-        if (autoPlayActive) autoAdvanceTimer = setTimeout(() => $('next').click(), autoAdvanceDelay());
-      }); }
-      finally { if (operation?.dialogOpacityTemporary) applyDialogOpacity(restoreOpacity); }
+      const restoreTextStyle = applySayTextStyle($('text'), operation?.textOptions);
+      try {
+        if (skipActive) {
+          const skipAllowed = !settingOn('ui.skipUnseen') || currentExecution?.previouslySeen;
+          if (skipAllowed) { $('text').innerHTML = window.NovelDialogueText.render(fullText); spreadRubyText($('text')); return; }
+          skipActive = false;
+        }
+        await revealDialogueText(fullText);
+        const restoreOpacity = rt.sceneState.ui?.dialogOpacity ?? playerTheme?.dialog?.opacity ?? 1;
+        if (operation?.dialogOpacityTemporary) applyDialogOpacity(operation.dialogOpacity);
+        try { await new Promise(resolve => {
+          clearAutoAdvance();
+          $('next').onclick = () => { if (holdActive) return; clearAutoAdvance(); $('next').onclick = null; resolve(); };
+          if (autoPlayActive) autoAdvanceTimer = setTimeout(() => $('next').click(), autoAdvanceDelay());
+        }); }
+        finally { if (operation?.dialogOpacityTemporary) applyDialogOpacity(restoreOpacity); }
+      } finally { restoreTextStyle(); }
     } else if (name === 'wait') {
       if (args[0] < 0n || args[0] > 2147483647n) throw Error('待機時間が不正です');
       await new Promise(resolve => setTimeout(resolve, Number(args[0])));
@@ -2078,7 +2104,8 @@ const runtime = new NovelRuntime.Runtime({
     applyVisualOnly();
   },
   choice(prompt, labels) {
-    $('text').textContent = prompt;
+    $('text').innerHTML = window.NovelDialogueText.render(prompt);
+    spreadRubyText($('text'));
     $('choices').replaceChildren();
     return new Promise(resolve => labels.forEach((label, index) => {
       const button = makeChoice(label, index);

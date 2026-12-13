@@ -3,6 +3,7 @@ import { assertAnalyzed } from '../checker/analyzer';
 import { inferValueType } from '../checker/type-checker';
 import { isNonMutatingBuiltin } from '../language/builtins';
 
+// 構文木をBrowser/Nativeランタイム共通の命令形式へ変換する。
 export type CompiledExpr =
   | { kind: 'integer'; value: string }
   | { kind: 'float'; value: string }

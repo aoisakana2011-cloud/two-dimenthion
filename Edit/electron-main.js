@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, Menu, ipcMain, nativeTheme } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, Menu, ipcMain, nativeTheme } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { prepareStartupWorkspace, removeStartupWorkspace } = require('./packaged-project');
@@ -26,6 +26,7 @@ app.on('second-instance', () => {
   mainWindow.focus();
 });
 
+// ElectronはウィンドウとOS連携を担当し、編集APIは共通のローカルサーバーに任せる。
 async function startEditorServer() {
   const selectedProject = await findStartupProject(process.env.NOVEL_PROJECT_ROOT);
   temporaryStartupWorkspace = !selectedProject;
@@ -61,6 +62,7 @@ async function startEditorServer() {
   });
 }
 
+// ローカルサーバーの画面を安全なpreload境界を通して表示する。
 function createWindow(url) {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -86,7 +88,7 @@ function createWindow(url) {
     if (closeSavePending) return;
     closeSavePending = true;
     mainWindow.setEnabled(false);
-    mainWindow.webContents.executeJavaScript('window.novelEditorApi?.saveAll ? window.novelEditorApi.saveAll() : Promise.resolve()')
+    mainWindow.webContents.executeJavaScript('window.novelEditorApi?.saveAllForClose ? window.novelEditorApi.saveAllForClose() : (window.novelEditorApi?.saveAll ? window.novelEditorApi.saveAll() : Promise.resolve())')
       .then(() => {
         quitting = true;
         mainWindow.destroy();
@@ -107,6 +109,17 @@ function createWindow(url) {
   if (process.platform === 'darwin') editorUrl.searchParams.set('platform', 'darwin');
   mainWindow.loadURL(editorUrl.toString());
 }
+
+ipcMain.handle('novel-editor:clipboard-read-text', (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return '';
+  return clipboard.readText();
+});
+
+ipcMain.handle('novel-editor:clipboard-write-text', (event, text) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  clipboard.writeText(typeof text === 'string' ? text : '');
+  return true;
+});
 
 ipcMain.handle('novel-editor:select-folder', async (event) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return null;

@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.Lexer = void 0;
 exports.tokenize = tokenize;
+// 文字列を左から読み、予約語・記号・改行などのTokenへ分割する。
 class Lexer {
     source;
     offset = 0;

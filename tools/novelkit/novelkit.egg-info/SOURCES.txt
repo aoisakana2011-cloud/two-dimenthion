@@ -1,0 +1,13 @@
+pyproject.toml
+novelkit/__init__.py
+novelkit/_repo.py
+novelkit/_schema.py
+novelkit/cli.py
+novelkit/loader.py
+novelkit/model.py
+novelkit/text.py
+novelkit.egg-info/PKG-INFO
+novelkit.egg-info/SOURCES.txt
+novelkit.egg-info/dependency_links.txt
+novelkit.egg-info/entry_points.txt
+novelkit.egg-info/top_level.txt

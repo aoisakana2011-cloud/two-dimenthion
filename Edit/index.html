@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script>const desktopParams = new URLSearchParams(location.search); if (desktopParams.has('desktop')) document.documentElement.classList.add('electron-desktop'); if (desktopParams.get('platform') === 'darwin') document.documentElement.classList.add('electron-mac');</script>
     <title>.tds / Edit</title>
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css">
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
@@ -17,7 +18,7 @@
             <div class="menu-item"><button type="button" data-menu="file" aria-haspopup="menu" aria-expanded="false">ファイル</button><div class="menu-popup" data-menu-popup="file" role="menu" hidden><button role="menuitem" data-menu-action="start-screen">&#12473;&#12479;&#12540;&#12488;&#30011;&#38754;&#12408;&#25147;&#12427;</button><span class="menu-separator"></span><button role="menuitem" data-menu-action="open-project">フォルダーを開く…</button><button role="menuitem" data-menu-action="project-settings">作品設定…</button><span class="menu-separator"></span><button role="menuitem" data-menu-action="save">すべて保存 <kbd>Ctrl+S</kbd></button></div></div>
             <div class="menu-item"><button type="button" data-menu="edit" aria-haspopup="menu" aria-expanded="false">編集</button><div class="menu-popup" data-menu-popup="edit" role="menu" hidden><button role="menuitem" data-menu-action="undo">元に戻す <kbd>Ctrl+Z</kbd></button><button role="menuitem" data-menu-action="redo">やり直す <kbd>Ctrl+Y</kbd></button><span class="menu-separator"></span><button role="menuitem" data-menu-action="format">整形 <kbd>Ctrl+Shift+F</kbd></button><button role="menuitem" data-menu-action="format-project">Format All Scenes</button></div></div>
             <div class="menu-item"><button type="button" data-menu="selection" aria-haspopup="menu" aria-expanded="false">選択</button><div class="menu-popup" data-menu-popup="selection" role="menu" hidden><button role="menuitem" data-menu-action="select-all">すべて選択 <kbd>Ctrl+A</kbd></button><button role="menuitem" data-menu-action="select-line">現在の行を選択</button></div></div>
-            <div class="menu-item"><button type="button" data-menu="view" aria-haspopup="menu" aria-expanded="false">View</button><div class="menu-popup" data-menu-popup="view" role="menu" hidden><button role="menuitem" data-menu-action="toggle-sidebar">Toggle Explorer</button><button role="menuitem" data-menu-action="toggle-minimap">Toggle Minimap</button><span class="menu-separator"></span><button role="menuitem" data-menu-action="scene-flow">Scene Flow</button></div></div>
+            <div class="menu-item"><button type="button" data-menu="view" aria-haspopup="menu" aria-expanded="false">View</button><div class="menu-popup" data-menu-popup="view" role="menu" hidden><button role="menuitem" data-menu-action="toggle-sidebar">Toggle Explorer</button><button role="menuitem" data-menu-action="toggle-minimap">Toggle Minimap</button><button role="menuitem" data-menu-action="toggle-terminal">Terminal <kbd>Ctrl+@</kbd></button><span class="menu-separator"></span><button role="menuitem" data-menu-action="scene-flow">Scene Flow</button></div></div>
             <div class="menu-item"><button type="button" data-menu="run" aria-haspopup="menu" aria-expanded="false">実行</button><div class="menu-popup" data-menu-popup="run" role="menu" hidden><button role="menuitem" data-menu-action="build">Build <kbd>Ctrl+Enter</kbd></button><button role="menuitem" data-menu-action="play">再生</button></div></div>
             <div class="menu-item"><button type="button" data-menu="help" aria-haspopup="menu" aria-expanded="false">Help</button><div class="menu-popup help-popup" data-menu-popup="help" role="menu" hidden><button role="menuitem" data-menu-action="syntax">Syntax Guide</button></div></div>
           </nav>
@@ -36,6 +37,7 @@
           <button class="activity-button" type="button" title="Scene Flow" aria-label="Scene Flow" data-activity="flow"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 6h4a4 4 0 0 1 4 4v5M15 13l2 2 2-2"/></svg></button>
           <button class="activity-button" type="button" title="表示・演出設定" aria-label="表示・演出設定" data-activity="presentation"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 9h4m-4 4h10m-3-4h3"/></svg></button>
           <span class="activity-spacer"></span>
+          <button class="activity-button" type="button" title="Terminal (Ctrl+@)" aria-label="Terminal" data-activity="terminal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 4 4-4 4M11 13h10M3 17h18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </nav>
         <aside class="sidebar">
           <section class="presentation-view" aria-label="表示・演出設定" hidden>
@@ -107,6 +109,7 @@
               <div id="asset-document-error" class="asset-document-error" hidden></div>
             </div>
           </section>
+          <div id="editor-empty-state" class="editor-empty-state">ファイルを開いていません。</div>
           <div class="document-bar">
             <div class="document-title"><span class="file-icon">▤</span><label class="sr-only" for="scene-name">ファイル名</label><input id="scene-name" value="" autocomplete="off" spellcheck="false"><span class="dirty-mark" title="未保存"></span></div>
 
@@ -114,6 +117,7 @@
           <div class="editor-meta"><span>Scene Script</span><span class="meta-separator">/</span><span>UTF-8</span><span class="meta-spacer"></span><span>直接入力モード</span></div>
           <div class="editor-wrap">
             <pre id="editor-find-highlights" aria-hidden="true" hidden></pre>
+            <div id="editor-split-markers"></div>
             <section id="editor-find" class="editor-find" role="search" aria-label="編集中ファイル内を検索" hidden>
               <div class="editor-find-row">
                 <button id="editor-find-replace-toggle" class="editor-find-icon" type="button" aria-label="置換欄を表示" title="置換欄を表示">⌄</button>
@@ -139,7 +143,7 @@
             <div id="editor-horizontal-scrollbar" role="scrollbar" aria-label="Horizontal editor scroll" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0" hidden><div class="editor-horizontal-thumb"></div></div>
             <div id="minimap" aria-label="Code Minimap" role="scrollbar" tabindex="0"><pre id="minimap-content"></pre><span id="minimap-viewport"></span></div><div id="suggestions" role="listbox" aria-label="入力候補" hidden></div>
           </div>
-          <div class="editor-footer"><span><i class="footer-led"></i> 編集可能</span><span>候補は <kbd>↑</kbd><kbd>↓</kbd> で選択 / <kbd>Enter</kbd> または <kbd>Tab</kbd> で確定</span></div>
+          <div class="editor-footer"><span><i class="footer-led"></i> 編集可能</span><span>候補は <kbd>↑</kbd><kbd>↓</kbd> で選択 / <kbd>Enter</kbd> または <kbd>Tab</kbd> で確定</span><span class="footer-spacer"></span><button id="editor-japanese-analyze" class="editor-footer-action" type="button" title="現在のファイルのsay文を品詞・文節解析">品詞解析</button></div>
           </div>
           <div id="split-group" class="split-group" hidden>
             <div id="split-resizer" class="split-resizer" role="separator" aria-label="分割幅を変更" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" tabindex="0"></div>
@@ -228,9 +232,20 @@
               </aside>
             </div>
           </section>
+          </section>
         </main>
-
       </div>
+      <section id="terminal-panel" class="terminal-panel" hidden>
+        <div id="terminal-resizer" class="terminal-resizer" role="separator" aria-label="ターミナル高さを変更" aria-orientation="horizontal" tabindex="0"></div>
+        <header class="terminal-tabs">
+          <div id="terminal-tabs-list" class="terminal-tabs-list"></div>
+          <button id="terminal-new" class="terminal-tab-button" type="button" title="新しいターミナル" aria-label="新しいターミナル">+</button>
+          <span class="terminal-spacer"></span>
+          <button id="terminal-clear" class="terminal-tab-button" type="button" title="クリア" aria-label="クリア"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+          <button id="terminal-close" class="terminal-tab-button" type="button" title="閉じる" aria-label="閉じる">×</button>
+        </header>
+        <div id="terminal" class="terminal-body"></div>
+      </section>
     </div>
     <div id="scene-flow-host" class="scene-flow-host" hidden>
       <iframe id="scene-flow-frame" title="Scene Flow"></iframe>
@@ -243,6 +258,6 @@
         <div id="quick-access-hint" class="quick-access-hint">↑↓ 選択　Enter 実行　Esc 閉じる</div>
       </section>
     </div>
-    <style>.scenes-section>.section-heading{display:none}.project-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.project-heading .flow-link{margin-left:0}</style><script src="/shared/formatter.js"></script><script src="/screen-document.js"></script><script src="/vendor/prism/prism-core.min.js"></script><script src="/vendor/prism/prism-markup.min.js"></script><script src="/vendor/prism/prism-css.min.js"></script><script src="/editor.js"></script><script src="/shared/font-catalog.js"></script><script src="/ui-settings.js"></script>
+    <style>.scenes-section>.section-heading{display:none}.project-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.project-heading .flow-link{margin-left:0}</style><script src="/shared/formatter.js"></script><script src="/screen-document.js"></script><script src="/vendor/prism/prism-core.min.js"></script><script src="/vendor/prism/prism-markup.min.js"></script><script src="/vendor/prism/prism-css.min.js"></script><script src="/vendor/xterm/xterm.js"></script><script src="/vendor/xterm/addon-fit.js"></script><script src="/editor.js"></script><script src="/terminal.js"></script><script src="/shared/font-catalog.js"></script><script src="/ui-settings.js"></script>
   </body>
 </html>

@@ -13,6 +13,7 @@ const { ProjectChangeTracker } = require('./project-changes');
 const { defaultGameScreens, validateGameScreens, withSaveLoadScreens } = require('./game-screens');
 const screenDocumentCompiler = require('./screen-document');
 const { DEFAULT_PRESENTATION_DEFAULTS } = require('./runtime');
+const NovelDialogueText = require('./dialogue-text');
 const projectFileLock = require('@bybrave/proper-lockfile2');
 const { createProjectLockFs } = require('./project-lock-fs');
 const DEFAULT_CANVAS = screenDocumentCompiler.DEFAULT_CANVAS;
@@ -549,6 +550,7 @@ async function prepareProject() {
   await rebuildProjectIndexes();
 }
 
+// 新規作成・既存プロジェクトの選択を検証して、以降のAPIが扱う作業先を切り替える。
 async function openProjectFolder(requested, create = false, emptyOnly = false) {
   if (typeof requested !== 'string' || !requested.trim()) throw new Error('作品フォルダーを指定してください。');
   const resolved = path.resolve(requested.trim());
@@ -1007,7 +1009,7 @@ async function sceneGraph() {
     let diagnostics = [];
     let report = null;
     try {
-      report = await validate(source, name, analysis, true);
+      report = await validate(source, name, analysis, true, false);
       diagnostics = Array.isArray(report.diagnostics) ? report.diagnostics : [];
     } catch (error) {
       diagnostics = [diagnosticForError(error, name)];
@@ -1561,7 +1563,321 @@ async function validateSourceAssets(script, file) {
   return diagnostics;
 }
 
-async function validate(source, name = '', analysis = null, includeProgram = false) {
+// エディタの入力に対して構文・型・資産参照などを調べ、診断情報を返す。
+function sayTextDisplayUnits(text) {
+  const visible = NovelDialogueText.parse(String(text).replace(/\{[^{}]*\}/g, '＊＊')).text;
+  let units = 0;
+  for (const ch of visible) {
+    const cp = ch.codePointAt(0);
+    units += (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xff61 && cp <= 0xff9f) ? 0.5 : 1;
+  }
+  return units;
+}
+function* walkSayStatements(statements) {
+  for (const statement of statements || []) {
+    if (!statement || typeof statement !== 'object') continue;
+    yield statement;
+    const branches = [];
+    if (Array.isArray(statement.body)) branches.push(statement.body);
+    if (Array.isArray(statement.otherwise)) branches.push(statement.otherwise);
+    if (Array.isArray(statement.elseIf)) for (const branch of statement.elseIf) if (Array.isArray(branch?.body)) branches.push(branch.body);
+    if (Array.isArray(statement.options)) for (const option of statement.options) if (Array.isArray(option?.body)) branches.push(option.body);
+    for (const branch of branches) yield* walkSayStatements(branch);
+  }
+}
+async function sayTextFitDiagnostics(ast, sourceFile, theme) {
+  const message = theme?.dialog?.message || {};
+  const width = Number(message.width), height = Number(message.height), baseSize = Number(message.size);
+  if (!(width > 0) || !(height > 0) || !(baseSize > 0)) return [];
+  const diagnostics = [];
+  for (const statement of walkSayStatements(ast.body)) {
+    if (statement.kind !== 'command' || statement.name !== 'say') continue;
+    const textArg = statement.args?.[1];
+    if (textArg?.kind !== 'literal' || typeof textArg.value !== 'string') continue;
+    let scale = 1;
+    const args = statement.args || [];
+    for (let index = 2; index + 1 < args.length; index += 2) {
+      if (args[index]?.kind === 'literal' && args[index].value === 'size') {
+        const value = Number(args[index + 1]?.value);
+        if (value > 0) scale = value;
+      }
+    }
+    const size = baseSize * scale;
+    const unitsPerLine = width / size;
+    const maxLines = Math.floor(height / (size * 1.9));
+    if (maxLines < 1) continue;
+    const capacity = unitsPerLine * maxLines;
+    const units = sayTextDisplayUnits(textArg.value);
+    if (units > capacity) {
+      diagnostics.push({
+        code: 'say-text-overflow', severity: 'warning',
+        message: `セリフが会話欄からはみ出す可能性があります（推定 ${Math.ceil(units)} / 収容 ${Math.floor(capacity)}）。改行・分割するか size を小さくしてください`,
+        file: sourceFile, line: statement.line, column: statement.column, endLine: statement.endLine, endColumn: statement.endColumn,
+      });
+    }
+  }
+  return diagnostics;
+}
+const SAY_SCRIPT_KINDS = [
+  [/[\p{Script=Han}仝々〆〇ヶ]/u, 1],
+  [/\p{Script=Hiragana}/u, 2],
+  [/[\p{Script=Katakana}ー]/u, 3],
+  [/\p{Script=Latin}/u, 4],
+];
+function sayScriptKind(char) {
+  for (const [pattern, kind] of SAY_SCRIPT_KINDS) if (pattern.test(char)) return kind;
+  return 0;
+}
+function sayCleanText(raw) {
+  const clean = [], map = [], protectedIndex = new Set();
+  let i = 0;
+  const pushChar = (char, rawStart, isProtected = false) => {
+    map.push(rawStart);
+    if (isProtected) protectedIndex.add(clean.length);
+    clean.push(char);
+  };
+  const protectPrecedingWord = () => {
+    const kind = sayScriptKind(clean.at(-1) || '');
+    if (!kind) return;
+    for (let k = clean.length - 1; k >= 0 && sayScriptKind(clean[k]) === kind; k--) protectedIndex.add(k);
+  };
+  while (i < raw.length) {
+    const c = raw[i];
+    if (c === '\\' && i + 1 < raw.length) {
+      const escaped = raw[i + 1] === 'n' ? '\n' : raw[i + 1] === 't' ? '\t' : raw[i + 1];
+      pushChar(escaped === '\n' || escaped === '\t' ? ' ' : escaped, i);
+      i += 2; continue;
+    }
+    if (c === '{') {
+      const end = raw.indexOf('}', i + 1);
+      if (end > i) { pushChar('◯', i, true); i = end + 1; continue; }
+    }
+    if (c === '｜') { i++; continue; }
+    if (c === '《') {
+      const end = raw.indexOf('》', i + 1);
+      if (end > i + 1) { protectPrecedingWord(); i = end + 1; continue; }
+    }
+    if (raw.startsWith('［＃', i)) {
+      const end = raw.indexOf('］', i + 2);
+      if (end > i + 2) { i = end + 1; continue; }
+    }
+    const ch = String.fromCodePoint(raw.codePointAt(i));
+    pushChar(ch, i);
+    i += ch.length;
+  }
+  return { clean: clean.join(''), map, protectedIndex };
+}
+function japaneseCleanToRaw(entry, cleanStart, cleanEnd) {
+  const rawStart = entry.map[cleanStart];
+  const rawEnd = cleanEnd < entry.clean.length ? entry.map[cleanEnd] : entry.raw.length;
+  return [rawStart, rawEnd];
+}
+function japaneseRangeProtected(entry, cleanStart, cleanEnd) {
+  for (let k = cleanStart; k < cleanEnd; k++) if (entry.protectedIndex.has(k)) return true;
+  return false;
+}
+function japaneseSayEntries(ast) {
+  const entries = [];
+  for (const statement of walkSayStatements([...(ast.body || []), ...(ast.functions || []), ...(ast.scenes || [])])) {
+    if (statement.kind !== 'command' || statement.name !== 'say') continue;
+    const textArg = statement.args?.[1];
+    if (textArg?.kind !== 'literal' || typeof textArg.value !== 'string' || !textArg.value.trim()) continue;
+    const raw = textArg.value;
+    const cleaned = sayCleanText(raw);
+    entries.push({ statement, raw, clean: cleaned.clean, map: cleaned.map, protectedIndex: cleaned.protectedIndex, key: `t${entries.length}` });
+  }
+  return entries;
+}
+let japaneseGlossaryCache = { mtimeMs: -1, map: {} };
+async function loadJapaneseGlossary() {
+  const file = path.join(PROJECT_ROOT, 'setting', 'japanese-words.txt');
+  try {
+    const stat = await fs.stat(file);
+    if (japaneseGlossaryCache.mtimeMs === stat.mtimeMs) return japaneseGlossaryCache.map;
+    const text = await fs.readFile(file, 'utf8');
+    const map = {};
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const [word, reading] = trimmed.split(/[\t ]+/);
+      if (word) map[word] = String(reading || '').trim();
+    }
+    japaneseGlossaryCache = { mtimeMs: stat.mtimeMs, map };
+    return map;
+  } catch { return {}; }
+}
+function japaneseAnalyzeTexts(texts, glossary = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('python', [path.join(REPO_ROOT, 'tools', 'japanese_check.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { err += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code !== 0) { reject(new Error(err.trim() || `japanese_check.py exited ${code}`)); return; }
+      try { resolve(JSON.parse(out)); } catch (error) { reject(error); }
+    });
+    child.stdin.end(JSON.stringify({ texts, glossary }));
+  });
+}
+async function japaneseReading(text) {
+  const glossary = await loadJapaneseGlossary();
+  return new Promise((resolve, reject) => {
+    const child = spawn('python', [path.join(REPO_ROOT, 'tools', 'japanese_check.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { err += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code !== 0) { reject(new Error(err.trim() || `japanese_check.py exited ${code}`)); return; }
+      try { resolve(JSON.parse(out).reading ?? null); } catch (error) { reject(error); }
+    });
+    child.stdin.end(JSON.stringify({ reading: text, glossary }));
+  });
+}
+const japaneseAnalysisCache = new Map();
+const JAPANESE_CACHE_LIMIT = 40;
+async function analyzeJapanese(source, sourceFile) {
+  const { parse } = require('../dist');
+  const ast = await resolveProjectScript(source, SCENES_ROOT, new Set(), sourceFile);
+  const entries = japaneseSayEntries(ast);
+  if (!entries.length) return { entries, results: {} };
+  const texts = entries.map((entry) => ({ key: entry.key, text: entry.clean }));
+  const cacheKey = crypto.createHash('sha1').update(JSON.stringify(texts)).digest('hex');
+  if (japaneseAnalysisCache.has(cacheKey)) return japaneseAnalysisCache.get(cacheKey);
+  const response = await japaneseAnalyzeTexts(texts, await loadJapaneseGlossary());
+  const report = { entries, results: response.results || {} };
+  if (japaneseAnalysisCache.size >= JAPANESE_CACHE_LIMIT) japaneseAnalysisCache.delete(japaneseAnalysisCache.keys().next().value);
+  japaneseAnalysisCache.set(cacheKey, report);
+  return report;
+}
+// 分析オフセット（clean 座標）→ ソース上の文字位置。sourceColumns は
+// cooked 文字（UTF-16単位）ごとの 1-based 列を持つ。
+function japaneseSourceCharWidth(char) {
+  return (char === '\n' || char === '"' || char === '\\') ? 2 : char.length;
+}
+function japaneseSourceMarks(entry, items, kind) {
+  return items.map((item) => japaneseOffsetMarks(entry, item.start, item.end, kind)).filter(Boolean);
+}
+function japaneseOffsetMarks(entry, cleanStart, cleanEnd, kind) {
+  const textArg = entry.statement.args?.[1];
+  const sourceColumns = textArg?.sourceColumns;
+  const quoteColumn = Number(textArg?.column) || 1;
+  const cooked = entry.raw;
+  if (japaneseRangeProtected(entry, cleanStart, cleanEnd)) return null;
+  const [rawStart, rawEnd] = japaneseCleanToRaw(entry, cleanStart, cleanEnd);
+  if (!(rawEnd > rawStart)) return null;
+  const lastIndex = rawEnd - 1;
+  const column = sourceColumns?.[rawStart] ?? quoteColumn + 1 + rawStart;
+  const endColumn = sourceColumns?.[lastIndex] !== undefined
+    ? sourceColumns[lastIndex] + japaneseSourceCharWidth(cooked[lastIndex] || '')
+    : quoteColumn + 1 + rawEnd;
+  return {
+    column, endColumn,
+    word: cooked.slice(rawStart, rawEnd),
+    kind,
+  };
+}
+function japaneseDiagnostics(report, sourceFile) {
+  const diagnostics = [];
+  const pushMarked = (entry, loc, code, severity, message, items, kind) => {
+    const marks = japaneseSourceMarks(entry, items, kind);
+    diagnostics.push({ code, severity, message, ...loc, ...(marks.length ? { marks } : {}) });
+  };
+  for (const entry of report.entries) {
+    const result = report.results[entry.key];
+    if (!result || result.error) continue;
+    const loc = { file: sourceFile, line: entry.statement.line, column: entry.statement.column, endLine: entry.statement.endLine, endColumn: entry.statement.endColumn };
+    const unknown = result.unknown || [];
+    for (const item of unknown.slice(0, 30)) {
+      pushMarked(entry, loc, 'japanese-unknown', 'warning', `辞書にない語の可能性があります: '${item.word}'`, [item], 'unknown');
+    }
+    const unknownRest = unknown.length - 30;
+    if (unknownRest > 0) pushMarked(entry, loc, 'japanese-unknown', 'warning', `辞書にない語の可能性があります（他 ${unknownRest} 件）`, unknown.slice(30), 'unknown');
+    const halfwidth = result.halfwidth || [];
+    for (const item of halfwidth.slice(0, 10)) {
+      pushMarked(entry, loc, 'japanese-halfwidth', 'warning', `半角カタカナが含まれています: '${item.word}'`, [item], 'halfwidth');
+    }
+    const punct = result.punct || [];
+    for (const item of punct.slice(0, 10)) {
+      pushMarked(entry, loc, 'japanese-punct', 'info', `記号が連続しています: '${item.word}'`, [item], 'punct');
+    }
+    const notation = result.notation || [];
+    for (const item of notation.slice(0, 10)) {
+      pushMarked(entry, loc, 'japanese-notation', 'info', `表記ゆれ候補: '${item.word}' → '${item.suggestion}'`, [item], 'notation');
+    }
+    const misuse = result.misuse || [];
+    for (const item of misuse.slice(0, 10)) {
+      pushMarked(entry, loc, 'japanese-misuse', 'warning', `誤用の可能性があります: '${item.word}' → '${item.suggestion}'`, [item], 'misuse');
+    }
+    const dupes = result.dupes || [];
+    for (const item of dupes.slice(0, 10)) {
+      pushMarked(entry, loc, 'japanese-dupe', 'info', `同じ語が近接して繰り返されています: '${item.word}'`, [item], 'dupes');
+    }
+    const grammar = result.grammar || [];
+    for (const item of grammar.slice(0, 10)) {
+      pushMarked(entry, loc, 'japanese-grammar', 'warning', item.message || `文法上の問題の可能性: '${item.word}'`, [item], 'grammar');
+    }
+    if (result.style_mixed) {
+      // 多数派と異なる文体の文末をマーク（丁寧語はその語、常体は文末内容語）
+      const ends = result.style_ends || [];
+      const counts = {};
+      for (const e of ends) counts[e.style] = (counts[e.style] || 0) + 1;
+      const majority = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+      const marks = majority
+        ? ends.filter((e) => e.style !== majority)
+            .map((e) => japaneseOffsetMarks(entry, e.start, e.end, 'style'))
+            .filter(Boolean)
+        : [];
+      diagnostics.push({
+        code: 'japanese-style', severity: 'info', message: result.style_mixed.message, ...loc,
+        ...(marks.length ? { marks } : {}),
+      });
+    }
+  }
+  return diagnostics;
+}
+let textlintLinter = null;
+async function getTextlintLinter() {
+  if (!textlintLinter) {
+    const { loadTextlintrc, createLinter } = require('textlint');
+    const descriptor = await loadTextlintrc({ configFilePath: path.join(REPO_ROOT, '.textlintrc.json') });
+    textlintLinter = createLinter({ descriptor });
+  }
+  return textlintLinter;
+}
+async function textlintDiagnostics(report, sourceFile) {
+  const linter = await getTextlintLinter();
+  const diagnostics = [];
+  await Promise.all(report.entries.map(async (entry) => {
+    try {
+      const result = await linter.lintText(entry.clean, 'say.txt');
+      for (const message of (result.messages || []).slice(0, 15)) {
+        const loc = message?.loc;
+        let start = Number(loc?.start?.offset);
+        let end = Number(loc?.end?.offset);
+        if (!Number.isFinite(start) && Number(loc?.start?.column) > 0) {
+          // say.txt は単一行なので column(1-based) → clean オフセット
+          start = loc.start.column - 1;
+          end = Number(loc?.end?.column) > 0 ? loc.end.column - 1 : start + 1;
+        }
+        const mark = Number.isFinite(start) && Number.isFinite(end)
+          ? japaneseOffsetMarks(entry, start, end, 'textlint')
+          : null;
+        diagnostics.push({
+          code: 'japanese-textlint',
+          severity: Number(message.severity) >= 2 ? 'warning' : 'info',
+          message: String(message.message || '').split('\n')[0],
+          file: sourceFile, line: entry.statement.line, column: entry.statement.column,
+          endLine: entry.statement.endLine, endColumn: entry.statement.endColumn,
+          ...(mark ? { marks: [mark] } : {}),
+        });
+      }
+    } catch { /* textlint failures must not break validation */ }
+  }));
+  return diagnostics;
+}
+async function validate(source, name = '', analysis = null, includeProgram = false, japaneseCheck = true) {
   const sourceFile = name || 'current';
   const syntaxDiagnostics = collectSyntaxDiagnostics(source, sourceFile);
   if (syntaxDiagnostics.length) return { ok: false, diagnostics: syntaxDiagnostics, error: syntaxDiagnostics[0].message };
@@ -1594,6 +1910,14 @@ async function validate(source, name = '', analysis = null, includeProgram = fal
       const { theme } = await playerUiTheme();
       diagnostics.push(...await checkCharacterEdges(program, theme.screen,
         asset => inside(ASSETS_ROOT, String(asset).replace(/^asset[\\/]/, '')), sourceFile));
+      diagnostics.push(...await sayTextFitDiagnostics({ ...ast, body: [...(ast.body || []), ...(ast.functions || []), ...(ast.scenes || [])] }, sourceFile, theme));
+      if (japaneseCheck) {
+        try {
+          const japaneseReport = await analyzeJapanese(source, sourceFile);
+          diagnostics.push(...japaneseDiagnostics(japaneseReport, sourceFile));
+          diagnostics.push(...await textlintDiagnostics(japaneseReport, sourceFile));
+        } catch (error) { console.warn('[japanese-check]', error); }
+      }
       return {
         ok: true, sceneLocations, diagnostics, statements: ast.body.length, instructions: program.globals.length,
         ...(includeProgram ? { program } : {}),
@@ -1748,6 +2072,7 @@ async function invalidateBuildState(entry) {
   }
 }
 
+// 単一シーンだけでなくincludeや遷移先も解決し、実行用プロジェクトを組み立てる。
 async function buildWholeProject(name) {
   const entry = await configuredEntry(name);
   // A failed rebuild must not leave the previous scenario snapshot marked as
@@ -1898,7 +2223,7 @@ async function serveStatic(response, pathname) {
     return;
   }
   const relative = pathname === '/' ? 'start.html' : pathname.slice(1);
-  if (!['start.html', 'start.js', 'start.css', 'theme.css', 'index.html', 'editor.js', 'ui-settings.js', 'styles.css', 'scrollbars.css', 'player.html', 'player.js', 'runtime.js', 'dialogue-text.js', 'screen-document.js', 'save-store.js', 'player.css', 'flow.html', 'flow.js', 'flow-layout.js', 'flow.css', 'engine.html', 'assets/desktop-icon.png', 'shared/formatter.js', 'docs/tds-language-and-editor-guide.md', 'vendor/prism/prism-core.min.js', 'vendor/prism/prism-markup.min.js', 'vendor/prism/prism-css.min.js'].includes(relative)) {
+  if (!['start.html', 'start.js', 'start.css', 'theme.css', 'index.html', 'editor.js', 'ui-settings.js', 'styles.css', 'scrollbars.css', 'player.html', 'player.js', 'runtime.js', 'dialogue-text.js', 'screen-document.js', 'save-store.js', 'player.css', 'flow.html', 'flow.js', 'flow-layout.js', 'flow.css', 'engine.html', 'assets/desktop-icon.png', 'shared/formatter.js', 'docs/tds-language-and-editor-guide.md', 'docs/terminal-reference.md', 'docs/novelkit-api.md', 'docs/syntax-reference.md', 'vendor/prism/prism-core.min.js', 'vendor/prism/prism-markup.min.js', 'vendor/prism/prism-css.min.js', 'vendor/xterm/xterm.js', 'vendor/xterm/xterm.css', 'vendor/xterm/addon-fit.js', 'terminal.js'].includes(relative)) {
     text(response, 404, '要求されたファイルが見つかりません');
     return;
   }
@@ -1933,6 +2258,7 @@ function handleApi(request, response, url) {
   return withProjectContext(mode, () => handleApiInProjectContext(request, response, url));
 }
 
+// /api/* の操作をプロジェクト単位の読み書き制御の中で実行する。
 async function handleApiInProjectContext(request, response, url) {
   if (request.method === 'GET' && url.pathname === '/api/standard-library') {
     try { return json(response, 200, { modules: await listStandardLibrary() }); }
@@ -2214,6 +2540,56 @@ async function handleApiInProjectContext(request, response, url) {
     if (typeof body.source !== 'string') return json(response, 400, { error: '検証する本文がありません。' });
     return json(response, 200, await validate(body.source, sceneName(body.name || '') || '', null, true));
   }
+  if (request.method === 'POST' && url.pathname === '/api/japanese-readings') {
+    const body = await readJson(request);
+    if (typeof body.source !== 'string') return json(response, 400, { error: 'sourceが必要です。' });
+    try {
+      const report = await analyzeJapanese(body.source, sceneName(body.name || '') || '');
+      const lines = {};
+      for (const entry of report.entries) {
+        const list = [];
+        for (const reading of (report.results[entry.key]?.readings || [])) {
+          if (japaneseRangeProtected(entry, reading.start, reading.end)) continue;
+          const [start, end] = japaneseCleanToRaw(entry, reading.start, reading.end);
+          if (end > start) list.push({ start, end, word: entry.raw.slice(start, end), reading: reading.reading });
+        }
+        if (list.length) lines[entry.statement.line] = list;
+      }
+      return json(response, 200, { ok: true, lines });
+    } catch (error) {
+      return json(response, 500, { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  if (request.method === 'POST' && url.pathname === '/api/japanese-reading') {
+    const body = await readJson(request);
+    const text = String(body?.text ?? '');
+    if (!text.trim()) return json(response, 200, { ok: true, reading: null });
+    try { return json(response, 200, { ok: true, reading: await japaneseReading(text) }); }
+    catch (error) { return json(response, 500, { error: error instanceof Error ? error.message : String(error) }); }
+  }
+  if (request.method === 'POST' && url.pathname === '/api/japanese-analyze') {
+    const body = await readJson(request);
+    if (typeof body.source !== 'string') return json(response, 400, { error: 'sourceが必要です。' });
+    try {
+      const report = await analyzeJapanese(body.source, sceneName(body.name || '') || '');
+      const lines = {};
+      for (const entry of report.entries) {
+        const result = report.results[entry.key];
+        if (!result || result.error) continue;
+        const tokens = (result.tokens || []).map((token) => {
+          const [start, end] = japaneseCleanToRaw(entry, token.start, token.end);
+          return { ...token, start, end, word: entry.raw.slice(start, end) };
+        });
+        const breaks = (result.bunsetsu || [])
+          .map((position) => japaneseCleanToRaw(entry, position, position)[0])
+          .filter((position) => position > 0 && position < entry.raw.length);
+        lines[entry.statement.line] = { text: entry.raw, tokens, breaks };
+      }
+      return json(response, 200, { ok: true, lines });
+    } catch (error) {
+      return json(response, 500, { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
   if (request.method === 'POST' && url.pathname === '/api/compile') {
     const body = await readJson(request);
     if (typeof body.source !== 'string') return json(response, 400, { error: 'sourceが必要です。' });
@@ -2309,6 +2685,7 @@ function requestOriginAllowed(request) {
   } catch { return false; }
 }
 
+// 127.0.0.1だけで待ち受け、編集サーバーを外部ネットワークへ公開しない。
 async function main() {
   console.log(`Project: ${PROJECT_ROOT}`);
   await prepareProject();
@@ -2339,7 +2716,58 @@ async function main() {
       json(response, error?.code === 'EPATHOUTSIDE' ? 403 : Number.isInteger(error?.statusCode) ? error.statusCode : 500, { error: error instanceof Error ? error.message : '予期しないserver errorが発生しました。' });
     }
   });
+  const { WebSocketServer } = require('ws');
+  const terminalWss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (request, socket, head) => {
+    let pathname = '';
+    try { pathname = new URL(request.url || '/', `http://${request.headers.host || '127.0.0.1'}`).pathname; }
+    catch { socket.destroy(); return; }
+    if (pathname !== '/ws/terminal') { socket.destroy(); return; }
+    const origin = request.headers.origin;
+    if (origin) {
+      try {
+        const originHost = new URL(origin).host;
+        if (originHost !== request.headers.host) { socket.destroy(); return; }
+      } catch { socket.destroy(); return; }
+    }
+    terminalWss.handleUpgrade(request, socket, head, (ws) => handleTerminalConnection(ws));
+  });
   listenOnAvailablePort(server, INITIAL_PORT);
+}
+
+function handleTerminalConnection(ws) {
+  let ptyProcess = null;
+  try {
+    const pty = require('node-pty');
+    const shell = process.platform === 'win32' ? 'powershell.exe' : (process.env.SHELL || '/bin/bash');
+    const cwd = fsSync.existsSync(PROJECT_ROOT) ? PROJECT_ROOT : REPO_ROOT;
+    ptyProcess = pty.spawn(shell, [], {
+      name: 'xterm-256color', cols: 100, rows: 30, cwd, env: process.env,
+    });
+    // Send shell info to client for tab naming
+    const shellName = process.platform === 'win32' ? 'pwsh' : shell.split('/').pop();
+    try { ws.send(JSON.stringify({ type: 'shell-info', shell: shellName })); } catch {}
+  } catch (error) {
+    try { ws.send(`\x1b[31mターミナルを起動できません: ${error instanceof Error ? error.message : String(error)}\x1b[0m\r\n`); } catch {}
+    try { ws.close(); } catch {}
+    return;
+  }
+  ptyProcess.onData((data) => { if (ws.readyState === 1) ws.send(data); });
+  ptyProcess.onExit(() => { try { ws.close(); } catch {} });
+  ws.on('message', (data) => {
+    const text = data.toString();
+    if (text.startsWith('{')) {
+      try {
+        const message = JSON.parse(text);
+        if (message?.type === 'resize') {
+          ptyProcess.resize(Math.max(2, Number(message.cols) || 100), Math.max(1, Number(message.rows) || 30));
+          return;
+        }
+      } catch { /* fall through to terminal input */ }
+    }
+    try { ptyProcess.write(text); } catch {}
+  });
+  ws.on('close', () => { try { ptyProcess.kill(); } catch {} });
 }
 
 function listenOnAvailablePort(server, port, attempts = 0) {
@@ -2363,7 +2791,7 @@ function listenOnAvailablePort(server, port, attempts = 0) {
   server.listen(port, '127.0.0.1');
 }
 
-module.exports = { sceneGraph, validate, validateGraph, validateFlow, compileSource, buildWholeProject, projectBuildStatus, collectSyntaxDiagnostics, handleApi, serveStatic };
+module.exports = { sceneGraph, validate, validateGraph, validateFlow, compileSource, buildWholeProject, projectBuildStatus, collectSyntaxDiagnostics, handleApi, serveStatic, analyzeJapanese, textlintDiagnostics };
 if (require.main === module) main().catch((error) => {
   console.error(error);
   process.exitCode = 1;

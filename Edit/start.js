@@ -26,6 +26,7 @@ function editorUrl() {
   return url;
 }
 
+// 選んだフォルダーをサーバーに渡し、成功したら編集画面へ進む。
 async function openProject(folder, create = false) {
   if (busy) return;
   setBusy(true);
@@ -85,6 +86,7 @@ document.querySelector('#project-form').addEventListener('submit', event => {
 document.querySelector('#project-cancel').addEventListener('click', () => projectDialog.close());
 projectDialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
 
+// 前回使ったプロジェクトを読み込み、開始画面に再表示する。
 async function loadRecentProjects() {
   const list = document.querySelector('#recent-projects');
   try {

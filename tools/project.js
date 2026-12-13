@@ -11,6 +11,7 @@ function isStandardLibraryInclude(includePath) {
   return typeof includePath === 'string' && (includePath === 'std*' || includePath.replaceAll('\\', '/').startsWith(STANDARD_LIBRARY_PREFIX));
 }
 
+// シーンのincludeを解決し、複数ファイルの台本を1つの解析対象にまとめる。
 async function expandIncludes(includes) {
   const expanded = [];
   for (const include of includes) {

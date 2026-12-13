@@ -14,6 +14,7 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+// 台本言語の公開入口。構文木・字句解析器・構文解析器をまとめて再公開する。
 __exportStar(require("./ast"), exports);
 __exportStar(require("./lexer"), exports);
 __exportStar(require("./parser"), exports);

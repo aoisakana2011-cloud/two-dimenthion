@@ -706,17 +706,31 @@ function checkCommand(name: string, args: Expr[], variables: Map<string, ValueTy
       break;
     }
     case 'say': {
-                if (args.length !== 2 && args.length !== 4) throw new TypeCheckError(`${locStr}: say は話者、本文、必要なら opacity <float> を指定してください`);
+                if (args.length < 2 || args.length % 2 !== 0) throw new TypeCheckError(`${locStr}: say は話者、本文、オプション名と値のペアを指定してください`);
       const speaker = getArgStr(0);
-      if (speaker !== 'narrator' && speaker !== 'none' && !ctx.characters.has(speaker)) {
+      const quotedSpeaker = args[0].kind === 'literal' && args[0].quotedSpeaker === true;
+      if (!quotedSpeaker && speaker !== 'narrator' && speaker !== 'none' && !ctx.characters.has(speaker)) {
         throw new TypeCheckError(`${locStr}: 未定義の話者 '${speaker}' です`);
       }
       const textType = expressionType(args[1], variables, ctx);
                 if (textType !== 'str') throw new TypeCheckError(`${locStr}: say の本文は str でなければなりません`);
-      if (args.length === 4) {
-                    if (getArgStr(2) !== 'opacity' || expressionType(args[3], variables, ctx) !== 'float') throw new TypeCheckError(`${locStr}: say opacity は float で指定してください`);
-        const value = staticValue(args[3], ctx.knownNumbers);
-                        if (typeof value === 'number' && (value < 0 || value > 1)) throw new TypeCheckError(`${locStr}: say opacity は 0.0 から 1.0 の範囲で指定してください`);
+      const seenOptions = new Set<string>();
+      for (let index = 2; index < args.length; index += 2) {
+        const option = getArgStr(index);
+        if (!['opacity', 'size', 'alpha', 'color'].includes(option)) throw new TypeCheckError(`${locStr}: say のオプションは opacity / size / alpha / color です`);
+        if (seenOptions.has(option)) throw new TypeCheckError(`${locStr}: say のオプション '${option}' が重複しています`);
+        seenOptions.add(option);
+        const optionType = expressionType(args[index + 1], variables, ctx);
+        if (option === 'color') {
+          if (optionType !== 'str') throw new TypeCheckError(`${locStr}: say color は str で指定してください`);
+          continue;
+        }
+        if (optionType !== 'float') throw new TypeCheckError(`${locStr}: say ${option} は float で指定してください`);
+        const value = staticValue(args[index + 1], ctx.knownNumbers);
+        if (typeof value === 'number') {
+          if (option === 'size' && value <= 0) throw new TypeCheckError(`${locStr}: say size は正の値で指定してください`);
+          if (option !== 'size' && (value < 0 || value > 1)) throw new TypeCheckError(`${locStr}: say ${option} は 0.0 から 1.0 の範囲で指定してください`);
+        }
       }
       break;
     }

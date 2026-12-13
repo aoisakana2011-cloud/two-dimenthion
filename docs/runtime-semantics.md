@@ -142,7 +142,7 @@ Action は `actions[id]` に running/complete/stopped を履歴として持つ�
 | `camera` | zoom/focus を補間。zoom は 0.1..8、reset は 1 / (640,360)。 |
 | `effect fade` | 色付き overlay と blocking effect action。Browser は fade 後 overlay を削除。 |
 | `layer`, `volume`, `dialog` | layer/volume/dialog state を即時更新して host へ通知。 |
-| `say` | speaker/text を補間し表示。reveal 後、クリック/キーまたは autoplay timer を待つ。履歴は最大500件。一時 opacity は待ちの間だけ適用し finally で復元。 |
+| `say` | speaker/text を補間し表示。`opacity`/`size`/`alpha`/`color` オプションはその台詞だけに適用され、次の台詞で既定へ戻る。reveal 後、クリック/キーまたは autoplay timer を待つ。履歴は最大500件。一時 opacity は待ちの間だけ適用し finally で復元。 |
 | `choice` | 全 label、prompt を選択前に評価。選択後に履歴を記録し、選択 branch を実行。 |
 | `wait` | 実時間 ms 待機後に logical time を同量進める。0..2,147,483,647 が有効範囲。 |
 

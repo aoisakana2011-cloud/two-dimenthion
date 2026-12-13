@@ -8,6 +8,7 @@ const { readStaticVariables } = require('./static-variables');
 const { validateGameScreens } = require('../Edit/game-screens');
 const screenDocumentCompiler = require('../Edit/screen-document');
 
+// 編集用ファイル群から再生・配布用データを作る処理の入口。
 async function projectGlobalVariables(scenesRoot, dataRoot) {
   const table = new Map();
   table.readonlyNames = new Set();

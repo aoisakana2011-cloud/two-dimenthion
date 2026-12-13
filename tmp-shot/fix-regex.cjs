@@ -1,0 +1,10 @@
+const fs = require('fs');
+const p = 'Edit/editor.js';
+let s = fs.readFileSync(p, 'utf8');
+const ls = String.fromCharCode(0x2028), ps = String.fromCharCode(0x2029);
+const target = '/\\r\\n|[\\r\\n' + ls + ps + ']/g';
+const replacement = '/\\r\\n|[\\r\\n\\u2028\\u2029]/g';
+const occurrences = s.split(target).length - 1;
+s = s.split(target).join(replacement);
+fs.writeFileSync(p, s);
+console.log('replaced', occurrences);

@@ -1,5 +1,6 @@
 (function (root) {
   'use strict';
+  // コンパイル済み命令を状態オブジェクト上で実行するランタイムの共通処理。
   const MIN = -(1n << 63n), MAX = (1n << 63n) - 1n;
   const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
   function copy(value) {
@@ -377,9 +378,25 @@
     } else if (name === 'dialog' && args[0] === 'visible') {
       state.ui.dialogVisible = args[1] === true;
       op.visible = state.ui.dialogVisible;
-    } else if (name === 'say' && args.length === 4) {
-      op.dialogOpacity = boundedUnit(args[3], 'Dialog opacity');
-      op.dialogOpacityTemporary = true;
+    } else if (name === 'say') {
+      const options = Object.create(null);
+      for (let index = 2; index + 1 < args.length; index += 2) options[String(args[index])] = args[index + 1];
+      if (options.opacity !== undefined) {
+        op.dialogOpacity = boundedUnit(options.opacity, 'Dialog opacity');
+        op.dialogOpacityTemporary = true;
+      }
+      const textOptions = {};
+      if (options.size !== undefined) {
+        const size = floating(options.size);
+        if (!(size > 0)) throw Error('say size は正の値で指定してください');
+        textOptions.size = size;
+      }
+      if (options.alpha !== undefined) textOptions.alpha = boundedUnit(options.alpha, 'Text alpha');
+      if (options.color !== undefined) {
+        if (typeof options.color !== 'string' || !/^(#[0-9a-fA-F]{3,8}|[a-zA-Z][a-zA-Z0-9]*)$/.test(options.color)) throw Error('say color は #rrggbb 形式または色名で指定してください');
+        textOptions.color = options.color;
+      }
+      if (Object.keys(textOptions).length) op.textOptions = textOptions;
     }
     if (name === 'camera') {
       const reset = args[0] === 'reset';

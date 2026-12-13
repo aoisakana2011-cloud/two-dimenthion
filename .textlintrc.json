@@ -1,0 +1,8 @@
+﻿{
+  "rules": {
+    "preset-japanese": {
+      "no-doubled-conjunctive-particle-ga": false,
+      "no-doubled-joshi": false
+    }
+  }
+}

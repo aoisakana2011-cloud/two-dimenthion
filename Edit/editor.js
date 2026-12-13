@@ -1,3 +1,4 @@
+// 画面操作の中心。編集状態、診断、ファイル操作、各種パネルをつなぐ。
 const editor = document.querySelector('#editor');
 const editorLineHeight = () => Number.parseFloat(getComputedStyle(editor).lineHeight) || 18.46;
 const sceneName = document.querySelector('#scene-name');
@@ -179,6 +180,7 @@ let fileInfoBase = null;
 let fileInfoRequestSequence = 0;
 let validationSequence = 0;
 let isDirty = false;
+let savedEditorSource = null;
 let sceneRevision = '';
 let projectChangesToken = '';
 let projectChangesInFlight = false;
@@ -259,7 +261,11 @@ editorContextMenu.className = 'editor-context-menu';
 editorContextMenu.hidden = true;
 editorContextMenu.setAttribute('role', 'menu');
 document.body.append(editorContextMenu);
-function updateDirtyState(value) { isDirty = value; document.querySelector('.dirty-mark')?.classList.toggle('visible', value); document.querySelectorAll('#file-tree .scene-file').forEach((item) => item.classList.toggle('file-dirty', value && item.textContent.includes(sceneName.value.split('/').pop()))); }
+function updateEmptyEditorState() {
+  const empty = !sceneName.value && !activeAssetDocument && !activeSettingDocument && !activeStandardLibraryDocument;
+  document.querySelector('.editor-group')?.classList.toggle('no-document-open', empty);
+}
+function updateDirtyState(value) { isDirty = value; updateEmptyEditorState(); document.querySelector('.dirty-mark')?.classList.toggle('visible', value); const documentPath = sceneName.value; document.querySelectorAll('#file-tree .scene-file').forEach((item) => { const itemPath = item.dataset.path || ''; const scenarioPath = scenarioRelativePath(itemPath); const matches = scenarioPath !== null ? scenarioPath === documentPath : itemPath === documentPath || (documentPath !== '' && itemPath.endsWith(`/${documentPath}`)); item.classList.toggle('file-dirty', value && matches); }); }
 function editorSnapshot() { return { value: editor.value, start: editor.selectionStart, end: editor.selectionEnd }; }
 function rememberUndo() {
   if (restoringHistory) return;
@@ -311,8 +317,9 @@ function setKnownVariableData(data) {
   knownVariables = normalizeVariables(data?.variables || [], declarations);
   knownVariableDataLoaded = true;
 }
-function highlightSource(source) {
+function highlightSource(source, marks = []) {
   const escape = (s) => s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const JP_KINDS = ['unknown', 'misuse', 'notation', 'grammar', 'dupes', 'halfwidth', 'punct', 'textlint', 'style'];
   const tokens = [];
   const push = (kind, value, closed = true) => tokens.push({ kind, value, closed, role: '' });
   for (let i = 0; i < source.length;) {
@@ -337,11 +344,14 @@ function highlightSource(source) {
     if ('{}[]():,.'.includes(c)) { push('punctuation', c); i++; continue; }
     push('plain', c); i++;
   }
+  // 各トークンのソース内オフセット（連続・隙間なし）
+  let tokenOffset = 0;
+  for (const token of tokens) { token.start = tokenOffset; token.end = tokenOffset + token.value.length; tokenOffset = token.end; }
 
   const significant = tokens.filter((token) => token.kind !== 'space' && token.kind !== 'comment');
   const keywords = new Set(['scene', 'asset', 'character', 'pose', 'struct', 'say', 'bg', 'bgm', 'char', 'show', 'at', 'hide', 'clear', 'play', 'wait', 'effect', 'const', 'global', 'set', 'unset', 'if', 'elif', 'else', 'and', 'or', 'not', 'for', 'from', 'to', 'step', 'while', 'parallel', 'choice', 'fn', 'return', 'goto', 'include', 'screen']);
   const types = new Set(['int', 'float', 'str', 'none', 'dict']);
-  const builtins = new Set(['narrator', 'left', 'center', 'right', 'far_left', 'far_right', 'fade', 'black', 'white', 'async', 'blocking', 'voice', 'video', 'image', 'se']);
+  const builtins = new Set(['narrator', 'left', 'center', 'right', 'far_left', 'far_right', 'fade', 'black', 'white', 'async', 'blocking', 'voice', 'video', 'image', 'se', 'opacity', 'size', 'alpha', 'color']);
   for (const token of significant) {
     if (token.kind !== 'word') continue;
     if (types.has(token.value)) token.role = 'type';
@@ -395,7 +405,44 @@ function highlightSource(source) {
     if (token.value === ':' && significant[index + 1]?.kind === 'word' && types.has(significant[index + 1].value)) significant[index + 1].role = 'type';
   });
   const renderString = (token) => {
-    const value = escape(token.value).replace(/\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)(\(\))?\}/g, '<span class="hl-interpolation">{$1$2}</span>');
+    // marks は行内オフセット。文字列トークン内部にセンチネルを挿入し、
+    // escape/ルビ/補間の変換後に span へ置き換える（PUA は変換対象外）。
+    let inner = token.value;
+    const tokenMarks = marks
+      .filter((mark) => mark.end > token.start && mark.start < token.end)
+      .map((mark) => ({
+        s: Math.max(0, mark.start - token.start),
+        e: Math.min(token.value.length, mark.end - token.start),
+        kind: JP_KINDS.indexOf(mark.kind),
+        focused: mark.focused,
+      }))
+      .filter((mark) => mark.e > mark.s && mark.kind >= 0)
+      .sort((a, b) => b.s - a.s || b.e - a.e);
+    // 重複マークは外側のみ残す（センチネルの入れ子崩れ防止）
+    const accepted = [];
+    for (const mark of tokenMarks.sort((a, b) => a.s - b.s || a.e - b.e)) {
+      if (accepted.some((prev) => mark.s < prev.e && mark.e > prev.s)) continue;
+      accepted.push(mark);
+    }
+    for (const mark of accepted.sort((a, b) => b.s - a.s)) {
+      const open = String.fromCharCode(0xE000 + mark.kind + (mark.focused ? 16 : 0));
+      inner = inner.slice(0, mark.s) + open + inner.slice(mark.s, mark.e) + '\uE03F' + inner.slice(mark.e);
+    }
+    const notation = (html) => html.replace(/｜([^｜《》［\n]*)《([^》\n]*)》|［＃([^］\n]*)］|《([^》\n]+)》/g, (match, base, reading, annotation, loneReading) => {
+      if (annotation !== undefined) return `<span class="hl-annotation">［＃${annotation}］</span>`;
+      const mark = (text) => `<span class="hl-ruby-mark">${text}</span>`;
+      const readingSpan = `<span class="hl-ruby-reading">${reading ?? loneReading}</span>`;
+      return base !== undefined
+        ? `${mark('｜')}<span class="hl-ruby-base">${base}</span>${mark('《')}${readingSpan}${mark('》')}`
+        : `${mark('《')}${readingSpan}${mark('》')}`;
+    });
+    const value = notation(escape(inner)).replace(/\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)(\(\))?\}/g, '<span class="hl-interpolation">{$1$2}</span>')
+      .replace(/[\uE000-\uE03E]/g, (ch) => {
+        const v = ch.charCodeAt(0) - 0xE000;
+        const kind = JP_KINDS[v % 16] || 'unknown';
+        return `<span class="hl-jp hl-jp-${kind}${v >= 16 ? ' hl-jp-focus' : ''}">`;
+      })
+      .replace(/\uE03F/g, '</span>');
     return `<span class="hl-string${token.closed ? '' : ' hl-invalid'}">${value}</span>`;
   };
   return tokens.map((token) => {
@@ -408,7 +455,416 @@ function highlightSource(source) {
     return escape(token.value);
   }).join('');
 }
-function updateHighlight() { if (!highlight) return; highlight.innerHTML = highlightSource(editor.value); }
+function updateHighlight() { if (!highlight) return; highlight.innerHTML = highlightSource(editor.value); scheduleSplitMarkers(); }
+
+const splitMarkersLayer = document.querySelector('#editor-split-markers');
+const splitMeasureContext = document.createElement('canvas').getContext('2d');
+let splitMetricsPromise = null;
+let splitMarkersTimer = 0;
+
+function splitDialogMetrics() {
+  if (!splitMetricsPromise) {
+    splitMetricsPromise = fetch('/api/player-ui').then((response) => response.json())
+      .then((data) => data?.theme?.dialog?.message || null)
+      .catch(() => null);
+  }
+  return splitMetricsPromise;
+}
+function splitCellUnits(char) {
+  const cp = char.codePointAt(0);
+  return (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xff61 && cp <= 0xff9f) ? 0.5 : 1;
+}
+function sayTextCells(raw) {
+  const cells = [];
+  let i = 0;
+  while (i < raw.length) {
+    const c = raw[i];
+    if (c === '\\' && i + 1 < raw.length) {
+      const escaped = raw[i + 1] === 'n' ? ' ' : raw[i + 1] === 't' ? ' ' : raw[i + 1];
+      cells.push({ rawStart: i, rawEnd: i + 2, units: splitCellUnits(escaped), char: escaped });
+      i += 2; continue;
+    }
+    if (c === '{') {
+      const end = raw.indexOf('}', i + 1);
+      if (end > i) { cells.push({ rawStart: i, rawEnd: end + 1, units: 2, char: '' }); i = end + 1; continue; }
+    }
+    if (c === '｜') {
+      const open = raw.indexOf('《', i + 1), end = open > i + 1 ? raw.indexOf('》', open + 1) : -1;
+      if (open > i + 1 && end > open + 1 && !/[\n［｜]/.test(raw.slice(i + 1, end))) {
+        for (let j = i + 1; j < open;) {
+          const ch = String.fromCodePoint(raw.codePointAt(j));
+          cells.push({ rawStart: j, rawEnd: j + ch.length, units: splitCellUnits(ch), char: ch });
+          j += ch.length;
+        }
+        i = end + 1; continue;
+      }
+    }
+    if (c === '《') {
+      const end = raw.indexOf('》', i + 1);
+      if (end > i + 1 && !raw.slice(i + 1, end).includes('\n')) { i = end + 1; continue; }
+    }
+    if (raw.startsWith('［＃', i)) {
+      const end = raw.indexOf('］', i + 2);
+      if (end > i + 2 && !raw.slice(i, end).includes('\n')) { i = end + 1; continue; }
+    }
+    const ch = String.fromCodePoint(raw.codePointAt(i));
+    cells.push({ rawStart: i, rawEnd: i + ch.length, units: splitCellUnits(ch), char: ch });
+    i += ch.length;
+  }
+  return cells;
+}
+const SAY_SENTENCE_END = new Set([...'。！？!?…‥']);
+function sayPageBreaks(cells, capacity) {
+  const splits = [], longs = [];
+  const segments = [];
+  let segmentStart = 0, segmentUnits = 0;
+  for (const cell of cells) {
+    segmentUnits += cell.units;
+    if (cell.char && SAY_SENTENCE_END.has(cell.char)) {
+      segments.push({ start: segmentStart, units: segmentUnits });
+      segmentStart = cell.rawEnd;
+      segmentUnits = 0;
+    }
+  }
+  const contentEnd = cells.length ? cells[cells.length - 1].rawEnd : 0;
+  if (segmentStart < contentEnd) segments.push({ start: segmentStart, units: segmentUnits });
+  let pageUsed = 0;
+  for (const segment of segments) {
+    if (segment.units > capacity) { longs.push(segment.start); pageUsed = segment.units; continue; }
+    if (pageUsed > 0 && pageUsed + segment.units > capacity) { splits.push(segment.start); pageUsed = segment.units; }
+    else pageUsed += segment.units;
+  }
+  return { splits, longs };
+}
+function sayLineInfo(line) {
+  const match = /^(\s*)say(?:\s+|$)(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_][A-Za-z0-9_]*)\s+"((?:[^"\\]|\\.)*)")([^\n]*)$/.exec(line);
+  if (!match) return null;
+  const quoteIndex = line.indexOf('"');
+  let contentEnd = -1;
+  for (let i = quoteIndex + 1; i < line.length; i++) {
+    if (line[i] === '\\') { i++; continue; }
+    if (line[i] === '"') { contentEnd = i; break; }
+  }
+  if (contentEnd < 0) return null;
+  const suffix = line.slice(contentEnd + 1);
+  const scaleMatch = /(?:^|\s)size\s+(\d+(?:\.\d+)?)/.exec(suffix);
+  return { contentStart: quoteIndex + 1, contentEnd, raw: line.slice(quoteIndex + 1, contentEnd), scale: scaleMatch ? Number(scaleMatch[1]) : 1 };
+}
+async function refreshSplitMarkers() {
+  if (!splitMarkersLayer) return;
+  splitMarkersLayer.replaceChildren();
+  if (activeSettingDocument || activeStandardLibraryDocument || activeAssetDocument || !/\.tds$/i.test(sceneName?.value || '')) return;
+  const metrics = await splitDialogMetrics();
+  if (!splitMarkersLayer.isConnected) return;
+  if (activeSettingDocument || activeStandardLibraryDocument || activeAssetDocument || !/\.tds$/i.test(sceneName?.value || '')) { splitMarkersLayer.replaceChildren(); return; }
+  if (!metrics) return;
+  const width = Number(metrics.width), height = Number(metrics.height), baseSize = Number(metrics.size);
+  if (!(width > 0) || !(height > 0) || !(baseSize > 0)) return;
+  const style = getComputedStyle(editor);
+  const padLeft = 25, padTop = 21;
+  splitMeasureContext.font = `${style.fontSize} ${style.fontFamily}`;
+  const measure = (text) => splitMeasureContext.measureText(text).width;
+  const lines = splitEditorLines(editor.value);
+  let markers = 0;
+  const lineHeight = editorLineHeight();
+  for (let index = 0; index < lines.length && markers < 200; index++) {
+    const line = lines[index];
+    const info = sayLineInfo(line);
+    if (info) {
+      const cells = sayTextCells(info.raw);
+      cells.rawText = info.raw;
+      const size = baseSize * (info.scale > 0 ? info.scale : 1);
+      const capacity = (width / size) * Math.max(0, Math.floor(height / (size * 1.9)));
+      if (capacity > 0) {
+        const layout = sayPageBreaks(cells, capacity);
+        const placeMarker = (rawIndex, kind) => {
+          const x = padLeft + measure(line.slice(0, info.contentStart + rawIndex));
+          const y = padTop + index * lineHeight - 2;
+          if (kind === 'long') {
+            const badge = document.createElement('span');
+            badge.className = 'split-marker split-marker-long';
+            badge.textContent = '!n!';
+            badge.title = '一文が長すぎます。文を短くしてください';
+            badge.style.left = `${x - editor.scrollLeft}px`;
+            badge.style.top = `${y - editor.scrollTop}px`;
+            badge.dataset.markerX = String(x);
+            badge.dataset.markerY = String(y);
+            splitMarkersLayer.append(badge);
+            return;
+          }
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'split-marker';
+          button.textContent = '|n|';
+          button.title = 'ここでセリフを分割';
+          button.style.left = `${x - editor.scrollLeft}px`;
+          button.style.top = `${y - editor.scrollTop}px`;
+          button.dataset.markerX = String(x);
+          button.dataset.markerY = String(y);
+          button.addEventListener('click', () => applySaySplit({ lineIndex: index, contentStart: info.contentStart, contentEnd: info.contentEnd, breakRaw: rawIndex }));
+          splitMarkersLayer.append(button);
+        };
+        for (const rawIndex of layout.splits) { placeMarker(rawIndex, 'split'); markers++; }
+        for (const rawIndex of layout.longs) { placeMarker(rawIndex, 'long'); markers++; }
+      }
+    }
+  }
+  if (markers) console.debug(`[split-markers] ${markers} marker(s) rendered`);
+}
+function positionSplitMarkers() {
+  if (!splitMarkersLayer) return;
+  for (const marker of splitMarkersLayer.querySelectorAll('.split-marker')) {
+    marker.style.left = `${Number(marker.dataset.markerX || 0) - editor.scrollLeft}px`;
+    marker.style.top = `${Number(marker.dataset.markerY || 0) - editor.scrollTop}px`;
+  }
+}
+function scheduleSplitMarkers() {
+  clearTimeout(splitMarkersTimer);
+  splitMarkersTimer = setTimeout(() => { refreshSplitMarkers().catch((error) => console.warn('[split-markers]', error)); }, 200);
+}
+function applySaySplit(marker) {
+  let lineStart = 0;
+  for (let i = 0; i < marker.lineIndex; i++) {
+    lineStart = editor.value.indexOf('\n', lineStart) + 1;
+    if (lineStart === 0) return;
+  }
+  const lineBreakIndex = editor.value.indexOf('\n', lineStart);
+  const breakStart = lineBreakIndex < 0 ? editor.value.length
+    : (editor.value[lineBreakIndex - 1] === '\r' ? lineBreakIndex - 1 : lineBreakIndex);
+  const line = editor.value.slice(lineStart, breakStart);
+  const segA = line.slice(marker.contentStart, marker.contentStart + marker.breakRaw);
+  const segB = line.slice(marker.contentStart + marker.breakRaw, marker.contentEnd);
+  const prefix = line.slice(0, marker.contentStart);
+  let suffix = line.slice(marker.contentEnd + 1), comment = '';
+  const hashIndex = suffix.indexOf('#');
+  if (hashIndex >= 0) { comment = suffix.slice(hashIndex); suffix = suffix.slice(0, hashIndex); }
+  const separator = editor.value.includes('\r\n') ? '\r\n' : '\n';
+  const parts = [
+    `${prefix}${segA}"${suffix}`,
+    `${prefix}${segB}"${suffix}${comment}`,
+  ];
+  editor.setRangeText(parts.join(separator), lineStart, breakStart, 'end');
+  editor.dispatchEvent(new Event('input', { bubbles: true }));
+}
+function selectedLineRange() {
+  const start = Math.min(editor.selectionStart, editor.selectionEnd);
+  const end = Math.max(editor.selectionStart, editor.selectionEnd);
+  const lo = (editor.value.slice(0, start).match(/\r\n|[\r\n\u2028\u2029]/g) || []).length;
+  let hi = (editor.value.slice(0, end).match(/\r\n|[\r\n\u2028\u2029]/g) || []).length;
+  if (end > start && end > 0 && /[\r\n\u2028\u2029]/.test(editor.value[end - 1])) hi -= 1;
+  return { lo, hi };
+}
+async function autoSplitOverflowingSays(range = null) {
+  if (activeSettingDocument || activeStandardLibraryDocument || activeAssetDocument || !/\.tds$/i.test(sceneName?.value || '')) {
+    setStatus('セリフの自動分割はシーンファイルでのみ使えます', 'warning'); return;
+  }
+  const metrics = await splitDialogMetrics();
+  if (!metrics) { setStatus('再生UIテーマを取得できませんでした', 'warning'); return; }
+  const width = Number(metrics.width), height = Number(metrics.height), baseSize = Number(metrics.size);
+  if (!(width > 0) || !(height > 0) || !(baseSize > 0)) return;
+  const separator = editor.value.includes('\r\n') ? '\r\n' : '\n';
+  const lines = splitEditorLines(editor.value);
+  const out = [];
+  let splitCount = 0;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const inRange = !range || (index >= range.lo && index <= range.hi);
+    const info = inRange ? sayLineInfo(line) : null;
+    let parts = null;
+    if (info) {
+      const cells = sayTextCells(info.raw);
+      cells.rawText = info.raw;
+      const size = baseSize * (info.scale > 0 ? info.scale : 1);
+      const capacity = (width / size) * Math.max(0, Math.floor(height / (size * 1.9)));
+      if (capacity > 0) {
+        const breaks = sayPageBreaks(cells, capacity).splits
+          .filter((value, index, all) => value > 0 && value < info.raw.length && all.indexOf(value) === index);
+        if (breaks.length) {
+          const bounds = [0, ...breaks, info.raw.length];
+          const contentStart = line.indexOf('"') + 1;
+          const prefix = line.slice(0, contentStart);
+          let suffix = line.slice(info.contentEnd + 1), comment = '';
+          const hashIndex = suffix.indexOf('#');
+          if (hashIndex >= 0) { comment = suffix.slice(hashIndex); suffix = suffix.slice(0, hashIndex); }
+          parts = [];
+          for (let s = 0; s < bounds.length - 1; s++) {
+            const segment = line.slice(contentStart + bounds[s], contentStart + bounds[s + 1]);
+            parts.push(`${prefix}${segment}"${suffix}${s === bounds.length - 2 ? comment : ''}`);
+          }
+          splitCount += parts.length - 1;
+        }
+      }
+    }
+    if (parts) out.push(...parts); else out.push(line);
+  }
+  if (!splitCount) { setStatus('分割が必要なセリフはありません', 'info'); return; }
+  editor.setRangeText(out.join(separator), 0, editor.value.length, 'end');
+  editor.dispatchEvent(new Event('input', { bubbles: true }));
+  setStatus(`${splitCount} 箇所のセリフを分割しました`, 'ok');
+}
+async function applyRubyToSelectedSays() {
+  if (activeSettingDocument || activeStandardLibraryDocument || activeAssetDocument || !/\.tds$/i.test(sceneName?.value || '')) {
+    setStatus('ルビ振りはシーンファイルでのみ使えます', 'warning'); return;
+  }
+  const range = selectedLineRange();
+  const response = await fetch('/api/japanese-readings', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: sceneName.value, source: editor.value }),
+  });
+  const data = await response.json();
+  if (!data?.ok) { setStatus(data?.error || 'ルビ候補を取得できませんでした', 'warning'); return; }
+  const value = editor.value;
+  const lines = splitEditorLines(value);
+  const starts = [0];
+  const boundary = /\r\n|[\r\n\u2028\u2029]/g;
+  let match;
+  while ((match = boundary.exec(value))) starts.push(match.index + match[0].length);
+  const targets = [];
+  let candidateCount = 0;
+  for (let index = range.lo; index <= range.hi && index < lines.length; index++) {
+    const info = sayLineInfo(lines[index]);
+    if (!info) continue;
+    const candidates = data.lines?.[index + 1] || [];
+    if (candidates.length) { targets.push({ index, info, candidates }); candidateCount += candidates.length; }
+  }
+  if (!targets.length) { setStatus('選択範囲にルビ候補のあるsay文がありません', 'info'); return; }
+  const confirmed = await uiConfirm(`${candidateCount}件のルビ候補を${targets.length}行のsay文に挿入します。よろしいですか？`);
+  if (!confirmed) return;
+  let applied = 0;
+  for (const target of targets.slice().sort((a, b) => b.index - a.index)) {
+    const lineStart = starts[target.index];
+    const raw = value.slice(lineStart + target.info.contentStart, lineStart + target.info.contentEnd);
+    const wraps = target.candidates
+      .map((c) => ({ start: c.start, end: c.end, reading: c.reading }))
+      .sort((a, b) => a.start - b.start);
+    let output = '', cursor = 0, count = 0;
+    for (const wrap of wraps) {
+      if (wrap.start < cursor) continue;
+      output += raw.slice(cursor, wrap.start) + '｜' + raw.slice(wrap.start, wrap.end) + `《${wrap.reading}》`;
+      cursor = wrap.end;
+      count += 1;
+    }
+    output += raw.slice(cursor);
+    if (!count) continue;
+    editor.setRangeText(output, lineStart + target.info.contentStart, lineStart + target.info.contentEnd, 'end');
+    applied += count;
+  }
+  if (applied) {
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    setStatus(`${applied}件のルビを挿入しました`, 'ok');
+  } else {
+    setStatus('挿入できるルビ候補がありませんでした', 'info');
+  }
+}
+async function showJapaneseAnalysis() {
+  if (activeSettingDocument || activeStandardLibraryDocument || activeAssetDocument || !/\.tds$/i.test(sceneName?.value || '')) {
+    setStatus('品詞解析はシーンファイルでのみ使えます', 'warning'); return;
+  }
+  const response = await fetch('/api/japanese-analyze', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: sceneName.value, source: editor.value }),
+  });
+  const data = await response.json();
+  if (!data?.ok) { setStatus(data?.error || '品詞解析に失敗しました', 'warning'); return; }
+  const lines = data.lines || {};
+  const lineNumbers = Object.keys(lines).map(Number).sort((a, b) => a - b);
+  if (!lineNumbers.length) { setStatus('解析対象のsay文がありません', 'info'); return; }
+  const parts = [];
+  for (const lineNumber of lineNumbers) {
+    const entry = lines[lineNumber];
+    const text = String(entry.text || '');
+    let bunsetsuText = '';
+    const breakSet = new Set(entry.breaks || []);
+    for (let i = 0; i < text.length; i++) { if (breakSet.has(i)) bunsetsuText += '│'; bunsetsuText += text[i]; }
+    parts.push(`L${lineNumber}: ${text}`);
+    parts.push(`  文節: ${bunsetsuText}`);
+    parts.push(`  品詞: ${(entry.tokens || []).map((t) => `${t.word}(${t.pos}${t.pos2 ? '/' + t.pos2 : ''})`).join(' ')}`);
+    parts.push('');
+  }
+  const box = document.createElement('div');
+  box.className = 'editor-dialog workbench-dialog';
+  const title = document.createElement('div');
+  title.textContent = `品詞・文節解析（${lineNumbers.length}件）`;
+  const pre = document.createElement('pre');
+  pre.style.cssText = 'max-height:60vh;overflow:auto;white-space:pre-wrap;font-size:12px;margin:8px 0;';
+  pre.textContent = parts.join('\n');
+  const close = document.createElement('button');
+  close.textContent = '閉じる';
+  close.onclick = () => box.remove();
+  box.append(title, pre, close);
+  document.body.append(box);
+  box.addEventListener('keydown', (event) => { if (event.key === 'Escape') box.remove(); });
+  close.focus();
+}
+document.querySelector('#editor-japanese-analyze')?.addEventListener('click', () => {
+  showJapaneseAnalysis().catch((error) => setStatus(error?.message || String(error), 'warning'));
+});
+function rubySelectionEmpty() {
+  const start = editor.selectionStart, end = editor.selectionEnd;
+  if (start === end) { setStatus('ルビを付ける文字を選択してください', 'warning'); return; }
+  const selected = editor.value.slice(start, end);
+  editor.setRangeText(`${selected}《》`, start, end, 'end');
+  const caret = start + selected.length + 1;
+  editor.setSelectionRange(caret, caret);
+  editor.dispatchEvent(new Event('input', { bubbles: true }));
+  setStatus('ルビを入力してください', 'ok');
+}
+async function rubySelectionWithDictionary() {
+  const start = editor.selectionStart, end = editor.selectionEnd;
+  if (start === end) { setStatus('ルビを付ける文字を選択してください', 'warning'); return; }
+  const selected = editor.value.slice(start, end);
+  let reading = null;
+  try {
+    const response = await fetch('/api/japanese-reading', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: selected }),
+    });
+    const data = await response.json();
+    reading = data?.ok ? data.reading : null;
+  } catch { reading = null; }
+  if (reading) {
+    editor.setRangeText(`｜${selected}《${reading}》`, start, end, 'end');
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    setStatus(`ルビを挿入しました: ${reading}`, 'ok');
+  } else {
+    rubySelectionEmpty();
+  }
+}
+async function rubyFromMarker() {
+  const caret = editor.selectionStart;
+  const before = editor.value.slice(0, caret);
+  const marker = /(^|[^A-Za-z0-9])(f{1,2})([^\s"]*)$/.exec(before);
+  if (!marker || !marker[3]) {
+    if (editor.selectionStart !== editor.selectionEnd) { await rubySelectionWithDictionary(); return; }
+    setStatus('ルビを付ける語の前に f（空ルビ）または ff（辞書ルビ）を入力してShift+F', 'info');
+    return;
+  }
+  const markerStart = marker.index + marker[1].length;
+  const dictionaryMode = marker[2] === 'ff';
+  const text = marker[3];
+  let reading = null;
+  if (dictionaryMode) {
+    try {
+      const response = await fetch('/api/japanese-reading', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const data = await response.json();
+      reading = data?.ok ? data.reading : null;
+    } catch { reading = null; }
+  }
+  if (reading) {
+    editor.setRangeText(`｜${text}《${reading}》`, markerStart, caret, 'end');
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    setStatus(`ルビを挿入しました: ${reading}`, 'ok');
+  } else {
+    editor.setRangeText(`｜${text}《》`, markerStart, caret, 'end');
+    const rubyCaret = markerStart + text.length + 2;
+    editor.setSelectionRange(rubyCaret, rubyCaret);
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    setStatus(dictionaryMode ? '読みが見つかりませんでした。ルビを入力してください' : 'ルビを入力してください', 'info');
+  }
+}
 
 const KEYWORDS = ['scene', 'asset', 'character', 'pose', 'struct', 'int', 'float', 'str', 'dict', 'const', 'global', 'say', 'bg', 'bgm', 'show', 'hide', 'clear', 'play', 'wait', 'effect', 'set', 'unset', 'if', 'elif', 'else', 'and', 'or', 'not', 'for', 'while', 'parallel', 'choice', 'fn', 'return', 'goto', 'include', 'screen'];
 
@@ -742,6 +1198,7 @@ async function refreshFiles() {
     };
     folder.append(button);
   });
+  updateDirtyState(isDirty);
 }
 
 async function copyText(text) {
@@ -946,6 +1403,19 @@ function renderFileInfo() {
     });
     addSection('unreachable', 'Unreachable lines', rows.length, rows);
   }
+}
+
+function fileInfoVariablesForSource(variables, file) {
+  const currentFile = normalizedScenePath(file);
+  const inFile = (location) => normalizedScenePath(location?.file || file) === currentFile;
+  return variables
+    .filter((variable) => variable.scope === 'global' || variable.scope === 'loop'
+      || (variable.definitions || []).some(inFile))
+    .map((variable) => ({
+      ...variable,
+      definitions: (variable.definitions || []).map((location) => ({ ...location, file: location.file || file })),
+      references: (variable.references || []).map((location) => ({ ...location, file: location.file || file })),
+    }));
 }
 
 async function showFileInfo(path) {
@@ -2015,6 +2485,7 @@ async function openAssetDocument(name) {
   activeStandardLibraryDocument = '';
   activeAssetDocument = normalized;
   editor.value = '';
+  savedEditorSource = null;
   editor.readOnly = true;
   sceneRevision = '';
   clearEditorHistory();
@@ -2087,9 +2558,13 @@ async function saveBeforeDocumentChange() {
   return !isDirty;
 }
 
+// シーン切替前に未保存内容を処理し、取得した本文を編集欄へ載せる。
 async function openScene(name) {
   const navigationSequence = ++documentNavigationSequence;
   if (isStandardLibraryPath(name)) return openStandardLibraryFile(name);
+  if (isDirty && !activeSettingDocument && !activeAssetDocument
+    && normalizedScenePath(name) === normalizedScenePath(sceneName.value)
+    && !window.confirm('未保存の変更があります。開き直すと編集内容が失われます。開き直しますか？')) return false;
   if (sceneName?.value && sceneName.value !== name && !(await saveBeforeDocumentChange())) return false;
   if (navigationSequence !== documentNavigationSequence) return false;
   const sourceBeforeRead = editor.value;
@@ -2105,6 +2580,7 @@ async function openScene(name) {
   if (!openTabs.includes(scene.name)) openTabs.push(scene.name);
   sceneName.value = scene.name;
   editor.value = scene.source;
+  savedEditorSource = scene.source;
   sceneRevision = String(scene.revision || '');
   clearEditorHistory();
   updateDirtyState(false);
@@ -2136,6 +2612,7 @@ async function openStandardLibraryFile(name) {
   localStorage.setItem(lastSceneKey(), file.name);
   sceneName.value = file.name;
   editor.value = file.source;
+  savedEditorSource = file.source;
   editor.readOnly = true;
   sceneRevision = '';
   clearEditorHistory();
@@ -2151,6 +2628,8 @@ async function openStandardLibraryFile(name) {
 
 async function openSettingFile(name) {
   const navigationSequence = ++documentNavigationSequence;
+  if (isDirty && normalizedScenePath(name) === normalizedScenePath(sceneName.value)
+    && !window.confirm('未保存の変更があります。開き直すと編集内容が失われます。開き直しますか？')) return false;
   if (sceneName?.value && sceneName.value !== name && !(await saveBeforeDocumentChange())) return false;
   if (navigationSequence !== documentNavigationSequence) return false;
   const sourceBeforeRead = editor.value;
@@ -2162,6 +2641,7 @@ async function openSettingFile(name) {
   activeStandardLibraryDocument = '';
   sceneName.value = file.name;
   editor.value = file.source;
+  savedEditorSource = file.source;
   editor.readOnly = false;
   sceneRevision = String(file.revision || '');
   clearEditorHistory();
@@ -2223,6 +2703,7 @@ async function jumpToScene(file, scene) {
   revealEditorRange(start, start + scene.length, line);
 }
 
+let focusedDiagnostic = null;
 function renderDiagnosticResult(summary, entries) {
   const heading = document.createElement('div');
   heading.className = 'diagnostic-summary';
@@ -2234,7 +2715,11 @@ function renderDiagnosticResult(summary, entries) {
     button.className = `diagnostic-link diagnostic-${entry.severity}`;
     button.textContent = entry.text;
     button.title = 'Click to jump to this line';
-    button.addEventListener('click', () => jumpToLocation(entry.location).catch(showError));
+    button.addEventListener('click', () => {
+      focusedDiagnostic = entry.location === focusedDiagnostic ? null : entry.location;
+      updateHighlight();
+      jumpToLocation(entry.location).catch(showError);
+    });
     result.append(button);
   }
 }
@@ -2600,6 +3085,7 @@ function formatCode() {
   replaceWithFormattedSource(source, editor.selectionStart, editor.selectionEnd);
 }
 
+// 現在の編集内容を /api/scene に送り、成功後に未保存状態を解除する。
 async function saveScene() {
   if (activeAssetDocument) {
     setStatus(`${activeAssetDocument} · Asset previewは読み取り専用です`);
@@ -2620,6 +3106,7 @@ async function saveScene() {
     const stillActive = activeSettingDocument === name && sceneRevision === expectedRevision;
     if (stillActive) {
       sceneRevision = String(saved.revision || '');
+      savedEditorSource = submittedSource;
       updateDirtyState(editor.value !== submittedSource);
       setStatus(editor.value === submittedSource ? `${saved.name} を保存しました` : `${saved.name} の保存後に行った編集は未保存です`, editor.value === submittedSource ? 'ok' : 'warning');
     }
@@ -2641,12 +3128,14 @@ async function saveScene() {
   const stillActive = sceneName.value === name && !activeSettingDocument && sceneRevision === expectedRevision;
   if (stillActive) {
     sceneRevision = String(saved.revision || '');
+    savedEditorSource = submittedSource;
     if (!openTabs.includes(saved.name)) openTabs.push(saved.name);
     renderEditorTabs(sceneName.value);
     updateDirtyState(editor.value !== submittedSource);
   }
   await refreshScenes(sceneName.value);
   await refreshSceneGraph();
+  if (fileInfoBase && normalizedScenePath(fileInfoBase.path) === normalizedScenePath(saved.name)) showFileInfo(saved.name).catch(() => {});
   const variableData = await request('/api/variables');
   setKnownVariableData(variableData);
   if (stillActive) setStatus(editor.value === submittedSource ? `${saved.name} を保存しました` : `${saved.name} の保存後に行った編集は未保存です`, editor.value === submittedSource ? 'ok' : 'warning');
@@ -2654,8 +3143,9 @@ async function saveScene() {
 
 async function saveAllScenes() {
   const savedNames = [];
-  if (sceneName.value && isDirty) {
-    const name = sceneName.value;
+  // scene だけでなく setting-file 等の dirty ドキュメントも保存対象
+  if (isDirty) {
+    const name = sceneName.value || activeSettingDocument || activeSplitScene || 'current';
     await saveScene();
     savedNames.push(name);
   }
@@ -2666,9 +3156,16 @@ async function saveAllScenes() {
     if (name && !savedNames.includes(name)) savedNames.push(name);
     notifySceneFlowRefresh();
   }
-  const hasUnsaved = isDirty || Boolean(splitApi?.isDirty?.());
-  setStatus(hasUnsaved ? '保存要求後に行った編集が残っています。再度保存してください' : savedNames.length ? `${savedNames.length} ファイルを保存しました` : 'すべて保存済みです', hasUnsaved ? 'warning' : 'ok');
+  const remaining = isDirty || Boolean(splitApi?.isDirty?.());
+  setStatus(remaining ? '保存要求後に行った編集が残っています。再度保存してください' : savedNames.length ? `${savedNames.length} ファイルを保存しました` : 'すべて保存済みです', remaining ? 'warning' : 'ok');
   return savedNames;
+}
+
+// ウィンドウを閉じる際の保存: 残存 dirty があれば失敗として reject し、
+// Electron 側がウィンドウを閉じずにエラーを表示できるようにする。
+async function saveAllForClose() {
+  await saveAllScenes();
+  if (hasUnsavedSceneChanges()) throw Error('保存しきれない変更が残っています');
 }
 
 function hasUnsavedSceneChanges() {
@@ -2736,9 +3233,17 @@ async function formatProjectScenes() {
 let lastFormatProjectPromise = Promise.resolve([]);
 let formatProjectActive = false;
 
+// ブラウザでタブを閉じる際、未保存の変更があれば確認を出す
+window.addEventListener('beforeunload', (event) => {
+  if (!hasUnsavedSceneChanges()) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
+
 window.novelEditorApi = {
   save: () => saveScene(),
   saveAll: () => saveAllScenes(),
+  saveAllForClose: () => saveAllForClose(),
   isDirty: () => isDirty,
   focus: () => editor.focus(),
   scene: () => sceneName.value,
@@ -2761,6 +3266,7 @@ function editorMatchesSnapshot(snapshot) {
     && sceneName.value === snapshot.file && editor.value === snapshot.source;
 }
 
+// 画面のスナップショットを基準に診断し、古くなった結果を誤適用しない。
 async function validate(providedReport = null, expectedSnapshot = null) {
   if (activeAssetDocument) return false;
   const sequence = ++validationSequence;
@@ -2784,9 +3290,14 @@ async function validate(providedReport = null, expectedSnapshot = null) {
     promise: null,
   };
   diagnostics = Array.isArray(report.diagnostics) ? report.diagnostics : [];
-  if (fileInfoBase && normalizedScenePath(fileInfoBase.path) === normalizedScenePath(fileSnapshot)
-    && Array.isArray(currentVariableAnalysis.sceneLocations)) {
-    fileInfoBase.sceneLocations = currentVariableAnalysis.sceneLocations;
+  focusedDiagnostic = null;
+  if (fileInfoBase && normalizedScenePath(fileInfoBase.path) === normalizedScenePath(fileSnapshot)) {
+    if (Array.isArray(currentVariableAnalysis.sceneLocations)) {
+      fileInfoBase.sceneLocations = currentVariableAnalysis.sceneLocations;
+    }
+    if (Array.isArray(currentVariableAnalysis.variables)) {
+      fileInfoBase.variables = fileInfoVariablesForSource(currentVariableAnalysis.variables, fileSnapshot);
+    }
   }
   // File info is initially populated from the saved scene graph. While a file
   // is being edited that graph can still carry its previous parse error, so
@@ -2812,6 +3323,7 @@ async function validate(providedReport = null, expectedSnapshot = null) {
     .map((item) => unreachableSceneLines(item, sourceLines));
   const displayedDiagnostics = [];
   const unreachableGroups = new Map();
+  const normalDiagnostics = [];
   diagnostics.forEach((item, index) => {
     if (String(item.code || '').startsWith('unreachable')) {
       const lines = item.code === 'unreachable-scene' && diagnosticForCurrentFile(item)
@@ -2825,14 +3337,34 @@ async function validate(providedReport = null, expectedSnapshot = null) {
       unreachableGroups.set(key, group);
       return;
     }
+    normalDiagnostics.push({ item, index });
+  });
+  const diagnosticGroups = new Map();
+  for (const { item, index } of normalDiagnostics) {
+    const key = [item.severity, item.code, item.file || 'current', String(item.message || '').replace(/\d+/g, '#')].join('|');
+    const group = diagnosticGroups.get(key) || { item, index, entries: [] };
+    group.entries.push(item);
+    diagnosticGroups.set(key, group);
+  }
+  const formatDiagnosticLines = (lines) => lines.length > 1
+    ? `行 ${lines.slice(0, 12).join(',')}${lines.length > 12 ? '…' : ''}`
+    : '';
+  for (const group of diagnosticGroups.values()) {
+    const item = group.item;
+    const lines = [...new Set(group.entries.map((entry) => Number(entry.line) || 1))].sort((left, right) => left - right);
+    const severityLabel = { error: 'Error', warning: 'Warning', info: 'Info' }[item.severity] || item.severity;
+    const filePrefix = diagnosticForCurrentFile(item) ? '' : `${item.file} `;
+    const locationText = lines.length > 1
+      ? `${formatDiagnosticLines(lines)} (${lines.length}件)`
+      : `行 ${item.line}:${item.column}`;
     displayedDiagnostics.push({
-      line: Number(item.line) || 1,
-      index,
+      line: Math.min(...lines),
+      index: group.index,
       severity: item.severity,
       location: item,
-      text: `${({ error: 'Error', warning: 'Warning', info: 'Info' }[item.severity] || item.severity)} ${item.code}  ${diagnosticForCurrentFile(item) ? '' : `${item.file} `}行 ${item.line}:${item.column}  ${item.message}`,
+      text: `${severityLabel} ${item.code}  ${filePrefix}${locationText}  ${item.message}`,
     });
-  });
+  }
   for (const group of unreachableGroups.values()) {
     const groupSourceLines = diagnosticForCurrentFile(group.item) ? sourceLines : [];
     for (const range of contiguousLineRanges(group.lines, groupSourceLines)) {
@@ -2856,8 +3388,8 @@ if (fileInfoBase && typeof fileInfoBase === 'object') {
   if (report.build) showPersistentBuildWarnings(diagnostics);
   const latestError = updateValidationErrorStack(diagnostics, fileSnapshot);
   if (report.ok) {
-    const warningCount = displayedDiagnostics.filter((item) => item.severity === 'warning').length;
-    const infoCount = displayedDiagnostics.filter((item) => item.severity === 'info').length;
+    const warningCount = diagnostics.filter((item) => item.severity === 'warning' && diagnosticForCurrentFile(item)).length;
+    const infoCount = diagnostics.filter((item) => item.severity === 'info' && diagnosticForCurrentFile(item)).length;
     const fileCountLabel = `${report.fileCount} file${report.fileCount === 1 ? '' : 's'}`;
     const summary = report.build
       ? `Compile complete: ${fileCountLabel} / 0 errors / ${warningCount} warnings / ${infoCount} info`
@@ -2890,6 +3422,7 @@ async function saveAllFromMenu() {
   await saveAllScenes();
   setStatus('すべて保存しました', 'ok');
 }
+// 全体ビルドをサーバーに依頼し、診断結果をエディタに表示する。
 async function compileProjectFromMenu() {
   setStatus('Native build: checking all files…');
   // A previous build warning refers to an older source snapshot. Clear it as
@@ -3197,6 +3730,7 @@ function clearLeftEditor() {
   editor.readOnly = false;
   sceneName.value = '';
   sceneRevision = '';
+  savedEditorSource = null;
   editor.value = '';
   clearEditorHistory();
   updateLineNumbers();
@@ -3356,6 +3890,7 @@ splitResizer?.addEventListener('keydown', (event) => {
   const current = Number(splitResizer.getAttribute('aria-valuenow') || 50);
   setSplitWidth(current + (event.key === 'ArrowLeft' ? -5 : 5));
 });
+// BrowserまたはNativeの再生経路へ現在のプロジェクトを渡す。
 async function playCurrentScene() {
   await saveAllScenes();
   if (hasUnsavedSceneChanges()) {
@@ -3445,6 +3980,7 @@ async function createNewSceneDraft() {
   sceneRevision = '';
   sceneName.value = name;
   editor.value = `# ${name}\n\n`;
+  savedEditorSource = null;
   if (!openTabs.includes(name)) openTabs.push(name);
   renderEditorTabs(name);
   clearEditorHistory();
@@ -3470,8 +4006,10 @@ editor.addEventListener('input', () => {
   updateHighlight();
 updateSuggestions();
   scheduleValidation();
-  updateDirtyState(true);
-  setStatus('未保存の変更があります');
+  const normalizeSource = (value) => String(value ?? '').replace(/\r\n?/g, '\n');
+  const savedMatch = savedEditorSource !== null && normalizeSource(editor.value) === normalizeSource(savedEditorSource);
+  updateDirtyState(!savedMatch);
+  setStatus(savedMatch ? '保存済みの内容です' : '未保存の変更があります');
 });
 function insertFormattedExternalText(text) {
   const normalized = String(text).replace(/\r\n?/g, '\n');
@@ -3656,7 +4194,42 @@ document.addEventListener('keydown', (event) => {
     event.shiftKey ? navigateEditorFind(-1) : navigateEditorFind(1);
     return;
   }
+  const terminalKey = event.code === 'Backquote' || event.key === '`' || event.key === '~' || event.key === '@';
+  const terminalMod = event.ctrlKey || (event.metaKey && !event.altKey);
+  if (terminalKey && terminalMod && typeof window.toggleTerminal === 'function') {
+    event.preventDefault();
+    event.stopPropagation();
+    window.toggleTerminal();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && document.activeElement === editor) {
+    const shortcutKey = event.key?.toLowerCase();
+    if (shortcutKey === 's') {
+      event.preventDefault();
+      event.stopPropagation();
+      autoSplitOverflowingSays(selectedLineRange()).catch((error) => setStatus(error?.message || String(error), 'warning'));
+      return;
+    }
+    if (shortcutKey === 'r') {
+      event.preventDefault();
+      event.stopPropagation();
+      applyRubyToSelectedSays().catch((error) => setStatus(error?.message || String(error), 'warning'));
+      return;
+    }
+  }
+  if (event.key === 'F' && event.shiftKey && !commandKey && !event.altKey && document.activeElement === editor) {
+    event.preventDefault();
+    event.stopPropagation();
+    rubyFromMarker().catch((error) => setStatus(error?.message || String(error), 'warning'));
+    return;
+  }
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && formatKey) {
+    if (document.activeElement === editor && editor.selectionStart !== editor.selectionEnd) {
+      event.preventDefault();
+      event.stopPropagation();
+      rubySelectionEmpty();
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     formatCode();
@@ -3776,7 +4349,7 @@ const editorViewportObserver = new ResizeObserver(() => {
 });
 editorViewportObserver.observe(editor);
 editor.addEventListener('scroll', () => { lineNumbers.scrollTop = editor.scrollTop; if (highlight) { highlight.scrollTop = editor.scrollTop; highlight.scrollLeft = editor.scrollLeft; } updateMiniMap(); updateSuggestions(); updateHorizontalScrollbar(); });
-editor.addEventListener('scroll', () => { editorFindHighlights.scrollTop = editor.scrollTop; editorFindHighlights.scrollLeft = editor.scrollLeft; });
+editor.addEventListener('scroll', () => { editorFindHighlights.scrollTop = editor.scrollTop; editorFindHighlights.scrollLeft = editor.scrollLeft; positionSplitMarkers(); });
 const beginMiddleScroll = (event) => {
   if (event.button !== 1) return;
   event.preventDefault();
@@ -4073,6 +4646,7 @@ function displayRuntimeError(error) { const message = error?.message || String(e
 function uiPrompt(message, initial = '') { return new Promise((resolve) => { const box = document.createElement('div'); box.className = 'editor-dialog workbench-dialog'; const label = document.createElement('div'); label.textContent = message; const input = document.createElement('input'); input.value = initial; const ok = document.createElement('button'); ok.textContent = '決定'; const cancel = document.createElement('button'); cancel.textContent = 'キャンセル'; box.append(label, input, ok, cancel); document.body.append(box); input.focus(); ok.onclick = () => { box.remove(); resolve(input.value); }; cancel.onclick = () => { box.remove(); resolve(''); }; input.addEventListener('keydown', (event) => { if (event.key === 'Enter') ok.click(); if (event.key === 'Escape') cancel.click(); }); }); }
 window.addEventListener('error', (event) => displayRuntimeError(event.error || event.message));
 window.addEventListener('unhandledrejection', (event) => displayRuntimeError(event.reason));
+// プロジェクト情報やシーン一覧を読み、編集画面を使える状態にする。
 async function loadWorkspace(keepScene = false) {
   await Promise.all([refreshScenes(), refreshCatalog(), refreshSceneGraph()]);
   if (keepScene) return;
@@ -4145,6 +4719,7 @@ async function pollProjectChanges() {
     if (root !== currentProjectRoot || sceneName.value !== name || isDirty || sceneRevision !== previousRevision || latest.revision === previousRevision) return;
     const selectionStart = editor.selectionStart, selectionEnd = editor.selectionEnd, scrollTop = editor.scrollTop;
     editor.value = latest.source;
+    savedEditorSource = latest.source;
     sceneRevision = String(latest.revision || '');
     clearEditorHistory();
     editor.setSelectionRange(Math.min(selectionStart, editor.value.length), Math.min(selectionEnd, editor.value.length));
@@ -4240,6 +4815,7 @@ Promise.all([request('/api/project'), loadWorkspace(true)])
     setTimeout(restoreStartupScene, 800);
   })
   .catch(showError);
+updateEmptyEditorState();
 updateLineNumbers();
 updateHighlight();
 const selectedScene = new URLSearchParams(location.search).get('scene');
@@ -4313,6 +4889,7 @@ function updateHighlight() {
       highlight.classList.add(`language-${prismLanguage}`);
       highlight.innerHTML = rendered;
       updateMiniMap();
+      scheduleSplitMarkers();
       return;
     }
   }
@@ -4320,12 +4897,26 @@ function updateHighlight() {
   const lines = splitEditorLines(editor.value);
   const visible = diagnostics.filter(diagnosticForCurrentFile);
   const byLine = new Map();
+  const marksByLine = new Map();
   const unreachableLines = new Set();
+  const isJapaneseDiagnostic = (item) => String(item.code || '').startsWith('japanese-');
+  const sameStatement = (a, b) => a && b
+    && normalizedScenePath(a.file || 'current') === normalizedScenePath(b.file || 'current')
+    && Number(a.line) === Number(b.line);
   for (const item of visible) {
     const line = Number(item.line) || 1;
+    // japanese 系は文全体の波線を出さず単語マークのみ（重なって読めないため）
     const previous = byLine.get(line);
-    if (!previous || ({ error: 3, warning: 2, info: 1 }[item.severity] || 0) > ({ error: 3, warning: 2, info: 1 }[previous.severity] || 0)) byLine.set(line, item);
+    if (!isJapaneseDiagnostic(item) && (!previous || isJapaneseDiagnostic(previous) || ({ error: 3, warning: 2, info: 1 }[item.severity] || 0) > ({ error: 3, warning: 2, info: 1 }[previous.severity] || 0))) byLine.set(line, item);
     if (String(item.code || '').startsWith('unreachable')) diagnosticLineRange(item).forEach((value) => unreachableLines.add(value));
+    const focused = sameStatement(item, focusedDiagnostic);
+    for (const mark of item.marks || []) {
+      const markLine = Number(item.line) || 1;
+      const start = Math.max(0, (Number(mark.column) || 1) - 1);
+      const end = Math.max(start, (Number(mark.endColumn) || Number(mark.column) || 1) - 1);
+      if (!marksByLine.has(markLine)) marksByLine.set(markLine, []);
+      marksByLine.get(markLine).push({ start, end, kind: mark.kind, focused });
+    }
   }
   for (const item of visible.filter((entry) => entry.code === 'unreachable-scene')) {
     const start = Math.max(0, Number(item.line) - 1);
@@ -4342,12 +4933,13 @@ function updateHighlight() {
     if (normalizedScenePath(sceneName.value) === normalizedScenePath(flowNativeDebugExecutionFile) && lineNumber === flowNativeDebugExecutionLine) classes.push('hl-running');
     if (sceneName.value === flowStartPreviewFile && lineNumber === flowStartPreviewLine) classes.push('hl-start');
     if (sceneName.value === flowLinePicker?.file && lineNumber === flowPickHoverLine) classes.push('hl-pick-hover');
-    return `<span class="${classes.join(' ')}">${highlightSource(line) || ' '}</span>`;
+    return `<span class="${classes.join(' ')}">${highlightSource(line, marksByLine.get(lineNumber)) || ' '}</span>`;
   }).join('\n');
   updateMiniMap();
+  scheduleSplitMarkers();
 }
 const dirtyStyle=document.createElement('style');dirtyStyle.textContent='.dirty-mark{display:none!important;background:transparent!important;width:auto!important;height:auto!important}.dirty-mark.visible{display:inline-block!important}.dirty-mark.visible:after{content:"•";color:#fff;font-size:13px;margin-left:4px}.document-title input{width:120px}.scene-file.file-dirty:after{position:static;margin-left:5px;color:#fff;font-size:13px}';document.head.append(dirtyStyle);
-const thinDiagnosticStyle=document.createElement('style');thinDiagnosticStyle.textContent='.hl-error,.hl-warning,.hl-info{text-decoration-line:underline;text-decoration-style:wavy;text-decoration-thickness:1px!important;background:transparent!important}.hl-error{text-decoration-color:#e85b68!important}.hl-warning{text-decoration-color:#e3b35c!important}.hl-info{text-decoration-color:#6aa9d8!important}.status-chip.warning .status-dot{background:#e3b35c}';document.head.append(thinDiagnosticStyle);
+const thinDiagnosticStyle=document.createElement('style');thinDiagnosticStyle.textContent='.hl-error,.hl-warning,.hl-info{text-decoration-line:underline;text-decoration-style:wavy;text-decoration-thickness:1px!important;background:transparent!important}.hl-error{text-decoration-color:#e85b68!important}.hl-warning{text-decoration-color:#e3b35c!important}.hl-info{text-decoration-color:#6aa9d8!important}.status-chip.warning .status-dot{background:#e3b35c}.hl-jp{text-decoration-line:underline;text-decoration-style:wavy;text-decoration-thickness:1px}.hl-jp-unknown{text-decoration-color:#ff5f6d}.hl-jp-misuse{text-decoration-color:#ff9f43}.hl-jp-notation{text-decoration-color:#54a0ff}.hl-jp-grammar{text-decoration-color:#a55eea}.hl-jp-dupes{text-decoration-color:#1dd1a1}.hl-jp-halfwidth{text-decoration-color:#ff6b81}.hl-jp-punct{text-decoration-color:#8395a7}.hl-jp-textlint{text-decoration-color:#f7b731}.hl-jp-style{text-decoration-color:#48dbfb}.hl-jp-focus{background:rgba(255,95,109,.28)!important;border-radius:2px;text-decoration-thickness:2px}';document.head.append(thinDiagnosticStyle);
 highlight?.addEventListener('mouseover', (event) => { const line = event.target.closest('.hl-error,.hl-warning,.hl-info'); if (line) { const lineNumber = [...highlight.children].indexOf(line) + 1; line.title = diagnostics.filter(diagnosticForCurrentFile).filter((item) => Number(item.line) === lineNumber).map((item) => `${item.severity}: ${item.message}`).join('\n'); } });
 const syntaxHints = {
   screen: 'screen title',
@@ -4367,7 +4959,7 @@ const syntaxHints = {
   set: 'set <existing variable> = <value>',
   unset: 'unset <existing variable> [key]',
   and: '<condition> and <condition>', or: '<condition> or <condition>', not: 'not <condition>',
-  say: 'say <str expression starting with a string literal> or say <speaker> <str expression>',
+  say: 'say <str expression starting with a string literal> or say <speaker> <str expression> [opacity|size|alpha|color <value> ...]',
   bg: 'bg <background asset>', bgm: 'bgm <BGM asset>', se: 'play se <SE asset>',
   show: 'show <Character>.<Pose> <Position> [x+(<expression>)] [y-(<expression>)] [fade <ms>] [--only]', hide: 'hide <Character> [fade <ms>]',
   move: 'move character <Name> by x+<px> y-<px> [over <ms>] / move bg by x+<px> y-<px> [over <ms>]',
@@ -4580,10 +5172,10 @@ function showLanguageGuide() {
     if (event.key !== 'Escape') return;
     event.preventDefault(); event.stopPropagation(); dialog.remove();
   });
-  const heading = document.createElement('h2'); heading.textContent = '.tds Syntax Help';
+  const heading = document.createElement('h2'); heading.textContent = '.tds / novelkit Reference';
   const close = document.createElement('button'); close.type = 'button'; close.className = 'guide-close'; close.setAttribute('aria-label', 'ヘルプを閉じる'); close.textContent = '×'; close.onclick = () => dialog.remove();
   const header = document.createElement('header'); header.className = 'guide-header'; header.append(heading, close);
-  const search = document.createElement('input'); search.className = 'guide-search'; search.type = 'search'; search.placeholder = '構文・型・命令・説明を検索'; search.setAttribute('aria-label', '構文ヘルプを検索');
+  const search = document.createElement('input'); search.className = 'guide-search'; search.type = 'search'; search.placeholder = '構文・コマンド・novelkit・説明を検索'; search.setAttribute('aria-label', '構文ヘルプを検索');
   const toolbar = document.createElement('div'); toolbar.className = 'guide-toolbar'; toolbar.append(search);
   const book = document.createElement('div'); book.className = 'guide-book';
   const bookIndex = document.createElement('nav'); bookIndex.className = 'guide-book-index'; bookIndex.setAttribute('aria-label', 'Reference sections');
@@ -4659,18 +5251,33 @@ function showLanguageGuide() {
     try {
       if (!bookSections) {
         bookPage.textContent = '読み込み中…';
-        const response = await fetch('/docs/tds-language-and-editor-guide.md');
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const source = await response.text(); const parsed = []; let lines = [], title = '.tds Reference', inFence = false;
-        for (const line of splitEditorLines(source)) {
-          if (/^\s*(?:~~~|```)/.test(line)) inFence = !inFence;
-          const headingMatch = !inFence && /^(#{1,3})\s+(.+)$/.exec(line);
-          if (headingMatch) {
-            if (lines.some(value => value.trim())) parsed.push({ title, body: lines.join('\n') });
-            title = headingMatch[2].replace(/\s+#+\s*$/, ''); lines = [];
-          } else lines.push(line);
+        // IDE内リファレンス: ガイド＋ターミナル/novelkit/構文リファレンスを統合検索
+        const REFERENCE_DOCS = [
+          ['/docs/tds-language-and-editor-guide.md', 'Guide'],
+          ['/docs/terminal-reference.md', 'Terminal'],
+          ['/docs/novelkit-api.md', 'novelkit'],
+          ['/docs/syntax-reference.md', 'Syntax'],
+        ];
+        const parsed = [];
+        for (const [url, label] of REFERENCE_DOCS) {
+          try {
+            const response = await fetch(url);
+            if (!response.ok) continue;
+            const source = await response.text();
+            let lines = [], title = label, inFence = false;
+            const flush = () => { if (lines.some(value => value.trim())) parsed.push({ title: `${label} — ${title}`, body: lines.join('\n') }); };
+            for (const line of splitEditorLines(source)) {
+              if (/^\s*(?:~~~|```)/.test(line)) inFence = !inFence;
+              const headingMatch = !inFence && /^(#{1,3})\s+(.+)$/.exec(line);
+              if (headingMatch) {
+                flush();
+                title = headingMatch[2].replace(/\s+#+\s*$/, ''); lines = [];
+              } else lines.push(line);
+            }
+            flush();
+          } catch { /* 個別ドキュメントの失敗は他を阻害しない */ }
         }
-        if (lines.some(value => value.trim())) parsed.push({ title, body: lines.join('\n') });
+        if (!parsed.length) throw new Error('リファレンスを読み込めませんでした');
         bookSections = parsed.map(section => ({ ...section, searchText: `${section.title}\n${section.body}`.toLocaleLowerCase() }));
       }
       selectBookSection(0);
@@ -5805,6 +6412,7 @@ const menuActions = {
   'select-line': selectCurrentLine,
   'toggle-sidebar': () => document.querySelector('.app-shell')?.classList.toggle('sidebar-hidden'),
   'toggle-minimap': () => document.querySelector('.app-shell')?.classList.toggle('minimap-hidden'),
+  'toggle-terminal': () => window.toggleTerminal?.(),
   'scene-flow': showSceneFlowView,
   build: () => compileProjectFromMenu().catch(showError),
   compile: () => compileProjectFromMenu().catch(showError),
@@ -5923,13 +6531,15 @@ const commandEntries = [
   ['undo', '元に戻す', '編集', 'Ctrl+Z'], ['redo', 'やり直す', '編集', 'Ctrl+Y'],
   ['format', 'Format current scene', '編集', 'Ctrl+Shift+F'], ['format-project', 'Format all scenes', '編集'],
   ['select-all', 'すべて選択', '選択', 'Ctrl+A'], ['select-line', '現在の行を選択', '選択'],
-  ['toggle-sidebar', 'Toggle sidebar', '表示', 'Ctrl+B'], ['toggle-minimap', 'Toggle Minimap', '表示'],
+  ['toggle-sidebar', 'Toggle sidebar', '表示', 'Ctrl+B'], ['toggle-minimap', 'Toggle Minimap', '表示'], ['toggle-terminal', 'Toggle Terminal', '表示', 'Ctrl+@'],
   ['scene-flow', 'Open Scene Flow', '表示'], ['compile', 'Validate / Compile project', '実行', 'Ctrl+Enter'],
   ['play', 'Play current scene', '実行'], ['native-build', 'Build Native Player', '実行'],
   ['native-test', 'Test Native Player', '実行'], ['language', 'Open Syntax Guide', 'ヘルプ'],
 ].map(([id, label, category, key]) => ({ id, label, category, key, run: menuActions[id] }));
 commandEntries.find((item) => item.id === 'open-project').key = 'Ctrl+O';
 commandEntries.push(
+  { id: 'auto-split-say', label: '選択行のセリフを自動分割', category: '編集', key: 'Ctrl+Shift+S', run: () => autoSplitOverflowingSays(selectedLineRange()).catch(showError) },
+  { id: 'apply-ruby', label: '選択行のsay文にルビを振る', category: '編集', key: 'Ctrl+Shift+R', run: () => applyRubyToSelectedSays().catch(showError) },
   { id: 'new-scene', label: 'Create new scene', category: 'ファイル', key: 'Ctrl+N', run: () => createNewSceneDraft().catch(showError) },
   { id: 'quick-open', label: 'Quick Open Scene File', category: '移動', key: 'Ctrl+P', run: () => openQuickOpen() },
   { id: 'go-to-line', label: '行番号へ移動', category: '移動', key: 'Ctrl+G', run: () => openQuickOpen('line') },
@@ -6219,6 +6829,7 @@ document.querySelector('[data-activity="explorer"]')?.addEventListener('click', 
 document.querySelector('[data-activity="search"]')?.addEventListener('click', activateSearchView);
 document.querySelector('[data-activity="flow"]')?.addEventListener('click', showSceneFlowView);
 document.querySelector('[data-activity="presentation"]')?.addEventListener('click', activatePresentationView);
+document.querySelector('[data-activity="terminal"]')?.addEventListener('click', () => window.toggleTerminal?.());
 document.querySelector('[data-presentation-action="game-screens"]')?.addEventListener('click', () => showGameScreenSettings().catch(showError));
 document.querySelector('[data-presentation-action="project-settings"]')?.addEventListener('click', () => window.openUiSettingsPage?.({ mode: 'effects' }).catch(showError));
 document.querySelector('.flow-link')?.addEventListener('click', (event) => { event.preventDefault(); showSceneFlowView(); });

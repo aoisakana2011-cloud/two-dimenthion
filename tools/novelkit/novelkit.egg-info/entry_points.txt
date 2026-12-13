@@ -1,0 +1,2 @@
+[console_scripts]
+tds = novelkit.cli:main

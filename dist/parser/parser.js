@@ -14,6 +14,7 @@ const PRECEDENCE = {
     '*': 60, '/': 60, '%': 60,
 };
 const MAX_EXPRESSION_NESTING = 256;
+// Token列を、コンパイラや診断器が扱うScript/Expr/Statementの木に組み立てる。
 const KEYWORDS = new Set([
     'scene', 'asset', 'character', 'struct', 'pose', 'include', 'int', 'float', 'str', 'bool', 'list', 'dict', 'none', 'global', 'const', 'let', 'true', 'false',
     'set', 'unset', 'say', 'bg', 'bgm', 'char', 'show', 'at', 'hide', 'image', 'clear', 'play', 'se', 'effect', 'wait', 'camera',
@@ -549,8 +550,21 @@ class Parser {
                 this.take();
                 this.skipLines();
                 let speaker = 'narrator';
+                let speakerLine = token.line;
+                let speakerColumn = token.column;
+                let quotedSpeaker = false;
                 let textExpr;
                 if (this.current.type === 'string') {
+                    // say "speaker" "text" — 引用符付き話者。直後が文字列リテラルなら
+                    // 先頭文字列を話者名として扱う（キャラ未定義の表示名を許可するため）。
+                    if (this.peekToken().type === 'string') {
+                        const speakerToken = this.take();
+                        this.rejectUnknownEscapes(speakerToken);
+                        speaker = speakerToken.value;
+                        speakerLine = speakerToken.line;
+                        speakerColumn = speakerToken.column;
+                        quotedSpeaker = true;
+                    }
                     textExpr = this.parseExpression();
                 }
                 else if (this.current.type === 'word') {
@@ -565,13 +579,16 @@ class Parser {
                     throw this.error('say 命令の引数が不正です');
                 }
                 const args = [
-                    { kind: 'literal', value: speaker, line: token.line, column: token.column },
+                    { kind: 'literal', value: speaker, line: speakerLine, column: speakerColumn, ...(quotedSpeaker ? { quotedSpeaker: true } : {}) },
                     textExpr,
                 ];
-                if (!this.atLineEnd()) {
-                    const opacityToken = this.current;
-                    this.expectWordValue('opacity');
-                    args.push({ kind: 'literal', value: 'opacity', line: opacityToken.line, column: opacityToken.column });
+                while (!this.atLineEnd()) {
+                    const optionToken = this.current;
+                    if (optionToken.type !== 'word' || !['opacity', 'size', 'alpha', 'color'].includes(optionToken.value)) {
+                        throw this.error('say のオプションは opacity / size / alpha / color です');
+                    }
+                    this.take();
+                    args.push({ kind: 'literal', value: optionToken.value, line: optionToken.line, column: optionToken.column });
                     args.push(this.parseExpression());
                 }
                 return {

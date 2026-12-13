@@ -12,7 +12,7 @@ export interface NodeLocation {
 }
 
 export type Expr = NodeLocation & (
-  | { kind: 'literal'; value: number | string | bigint | boolean; sourceColumns?: number[] }
+  | { kind: 'literal'; value: number | string | bigint | boolean; sourceColumns?: number[]; quotedSpeaker?: boolean }
   | { kind: 'float'; value: string }
   | { kind: 'variable'; name: string }
   | { kind: 'index'; target: Expr; key: Expr }

@@ -132,7 +132,7 @@ statement = declaration | "set", assignable, "=", expression
  | "while", expression, block | "parallel", block
  | "choice", [ expression ], "{", { expression, block }, "}"
  | "return", [ expression ] | "goto", ( identifier | string )
- | "say", [ identifier ], expression, [ "opacity", expression ]
+ | "say", [ identifier | string ], expression, { say-option, expression }
  | call | engine-command ;
 assignable = identifier, [ "[", expression, "]" ], { ".", identifier } ;
 call = callable-name, "(", [ arguments ], ")" ;
@@ -156,15 +156,111 @@ arguments = expression, { ",", expression } ;
 
 `include common.tds` はトップレベルのみ。引用符と `as` は省略できる。非引用パスには空白を含めない。`as` を省略すると、拡張子を除いたファイル名をaliasとして `common.function()` の形で呼び出す。ファイル名を識別子にできない場合は `as` でaliasを指定する。`include std*` は同梱の全標準モジュールを `math`、`text`、`collections`、`walk`、`effects` のaliasで読み込む専用構文で、`as` は指定できない。その他のワイルドカード指定には対応しない。alias は一括読み込みの展開後もファイル内で重複不可。循環 include、欠損、別ファイルシンボルの見え方はプロジェクト解析時に解決する。修飾関数呼び出しのalias有効性もその段階で確認する。
 
-### 5.3 say とエンジンコマンド
+### 5.3 say
 
 `say` の本文は変数展開後に青空文庫式のインライン注記として表示される。`漢字《かんじ》`、`｜混在する親文字《よみ》`、`本文［＃「本文」に傍点］`、`［＃太字］本文［＃太字終わり］` などを文字列内に記述できる。ParserやCompilerは注記を別命令にせず、元の文字列を保持する。Browser／Nativeの会話表示と履歴がルビ・文字装飾を解釈する。注記の範囲は1回のsay内で完結する。未対応／不成立の注記はそのまま表示する。対応範囲と例は[言語ガイド](tds-language-and-editor-guide.md#セリフとナレーション内の注記)を参照。
 
-`say "本文"` は話者 `narrator` の省略形。`say hero "本文"` は指定話者。本文は文字列リテラルに限らず文字列型式を利用できるが、話者を省いた形では先頭が文字列リテラルである特別な許容条件がテストされている。任意の文字列式を含める場合は `say narrator expression` と明示する。任意の追加引数として `opacity expression` が Parser にある。
+```ebnf
+say-statement = "say", [ speaker ], text-expression, { option-name, expression } ;
+speaker       = identifier | string ;
+option-name   = "opacity" | "size" | "alpha" | "color" ;
+```
 
-エンジンコマンドはキーワードから始まる1行文で、Parser は引数をコマンド別の式列に変換する。Checker が受理するコマンド名は `bg`, `bgm`, `show`, `hide`, `clear`, `play`, `effect`, `wait`, `camera`, `volume`, `layer`, `dialog`, `move`, `say`。`char`, `at`, `image`, `se` は独立したコマンド名ではなく、Checker/runtime は受理しない。これらの全引数形を一般の式文法から推測してはならない。特別扱いされる語には `fade`, `crossfade`, `wipe-left/right/up/down`, `--only`, `--layer N`, `blocking`, `async`, `opacity`, `volume`, `character`, `over`, `by` 等がある。背景遷移は `bg <ID> [fade|crossfade|wipe-left|wipe-right|wipe-up|wipe-down <ms>] [--only]` の形を取る。詳細な有効引数、相互排他、アセット種別、範囲は `src/checker/type-checker.ts` の `checkCommand` と該当 runtime/compiler テストが根拠となる。
+話者の解釈は次の通り。
 
-`--only` / `--layer` は `bg`, `show`, `play` の表示系形式としてトークン化される。Checker は利用できる対象を絞り、`--layer` の値が数値で0以上8未満、かつ小数第3位までであることを要求する。音声・非視覚再生に `--only` を付けるのはエラー。`play video ...` の blocking/async 省略時の実行モード等、既定値は Parser 文法ではなく解析/ランタイム仕様。
+- `say "本文"` — 話者 `narrator` の省略形
+- `say hero "本文"` — identifier 話者。`narrator`、`none`、または定義済み character 名のみ有効
+- `say "表示名" "本文"` — 文字列リテラルが2つ連続する場合、先頭を話者名とする引用符付き話者。character 宣言にない任意の表示名（例: `"？？？"`）を使え、未定義話者チェックの対象外（AST では `quotedSpeaker: true` が保持される）
+- 本文は文字列リテラルに限らず str 型の式を使える。話者を省略した `say expression` は先頭が文字列リテラルである特別な許容条件があり、任意の文字列式を話者なしで書く場合は `say narrator expression` と明示する
+
+末尾には `名前 式` のペアを複数並べて表示オプションを指定できる。同名オプションの重複はエラー。
+
+| オプション | 型・範囲 | 効果 |
+|---|---|---|
+| `opacity` | float 0.0..1.0 | その台詞の表示中だけ会話欄パネルを半透明にする |
+| `size` | float 正の値 | 本文の文字サイズ倍率 |
+| `alpha` | float 0.0..1.0 | 本文の不透明度 |
+| `color` | str（CSS色） | 本文色（例: `"#ff5555"`） |
+
+`opacity`/`size`/`alpha`/`color` はその台詞だけに適用され、次の台詞で戻る。例: `say akari "小声で……" alpha 0.5`、`say akari "強調！" size 1.3 color "#ff5555"`。
+
+### 5.4 エンジンコマンド
+
+エンジンコマンドはキーワードから始まる1行文で、Parser は引数をコマンド別の式列に変換する。Checker (`checkCommand`) が受理するコマンド名と引数形式は次の通り。`char`, `at`, `image`, `se` は独立したコマンド名ではなく、Checker/runtime は受理しない。これらの全引数形を一般の式文法から推測してはならない。
+
+時間系の引数（遷移 `<ms>`、`over <ms>`、`wait` 等）は int 型のミリ秒で、Checker の `checkDuration` が値域を検査する。
+
+#### 画面・会話
+
+```ebnf
+screen-statement = "screen", "title" ;
+dialog-statement = "dialog", "opacity", float-expression
+                 | "dialog", "visible", bool-expression ;
+say-statement    = （§5.3 参照） ;
+```
+
+- `screen title` — 設定された開始画面を表示し Start 操作を待つ。top-level、scene内、function内で使用可。括弧や引数、式としての使用は不可。`startup-flow.md` 参照
+- `dialog opacity <float 0.0..1.0>` — 会話欄パネルの不透明度
+- `dialog visible <bool>` — 会話欄パネルの表示切替
+
+#### 背景・立ち絵・画像
+
+```ebnf
+bg-statement   = "bg", bg-ref, [ transition ], [ "--only" ]
+               | "bg", bg-ref, ( "pan-left" | "pan-right" ), int-ms, "zoom", float-expr, [ "--only" ] ;
+transition     = ( "fade" | "crossfade" | "wipe-left" | "wipe-right" | "wipe-up" | "wipe-down" ), int-ms ;
+bgm-statement  = "bgm", bgm-ref ;
+show-statement = "show", character "." pose, position, [ "fade", int-ms ], [ "--only" ]
+               | "show", "image", image-ref, position, [ "--only" ] ;
+hide-statement = "hide", character-name, [ "fade", int-ms ] ;
+clear-statement= "clear", ( "bg" | "bgm" | "image" [ image-ref ] ) ;
+move-statement = "move", "character", str-or-name, "by", { offset-expr }, [ "over", int-ms ]
+               | "move", "bg", "by", { offset-expr }, [ "over", int-ms ] ;
+position       = "far_left" | "left" | "center" | "right" | "far_right" ;
+offset-expr    = ( "x" | "y" ), ( "+" | "-" ), [ int-expression ] ;
+```
+
+- `bg <ID>` — 背景 asset ID またはパス参照。遷移は `fade|crossfade|wipe-*` + ミリ秒。パン演出は `pan-left|pan-right <ms> zoom <float>`（zoom は 1 より大きく 8 以下）。`--only` でそのレイヤーのみ切替
+- `bgm <ID>` — BGM asset。引数は1つのみ
+- `show <character>.<pose> <position>` — 定義済み character の pose を位置指定で表示。`show image <id> <position>` は image asset 表示。末尾に `fade <ms>` と `--only` を指定可
+- `hide <character> [fade <ms>]` — character を非表示
+- `clear bg|bgm|image [image-id]` — 対象を消去。`image` は asset ID 必須、`bg`/`bgm` は引数なし
+- `move character <id> by ... [over <ms>]` / `move bg by ... [over <ms>]` — ずらし量は `x+5` `y-3` のようなリテラル、または `x+ <式>` `y- <式>`（int/float 式）の形式。x/y はそれぞれ1回まで、±1,000,000 px 以内。1つ以上必須
+
+#### 動画・音声
+
+```ebnf
+play-statement = "play", ( "se" | "voice" | "video" | "bgm" ), asset-ref, { play-option } ;
+play-option    = "volume", float-expression        (* bgm/se/voice のみ、0.0..1.0 *)
+               | "opacity", float-expression       (* video のみ、0.0..1.0 *)
+               | "crossfade", duration             (* bgm のみ *)
+               | "character", character-name       (* voice のみ *)
+               | "blocking" | "async"              (* voice/video のみ、排他 *)
+               | "--only" | "--layer", number      (* video のみ、--layer は 0..7.999 *) ;
+volume-statement = "volume", ( "bgm" | "se" | "voice" ), float-expression ;
+wait-statement   = "wait", int-ms ;
+```
+
+- `play` — `se`/`voice`/`video`/`bgm` asset を再生。`blocking`/`async` は voice/video のみで排他、BGM/SE には指定不可。`--only`/`--layer` は video のみ
+- `volume <bgm|se|voice> <float 0.0..1.0>` — チャンネル音量
+- `wait <int ms>` — 時間待機
+
+#### カメラ・レイヤー・演出
+
+```ebnf
+camera-statement = "camera", "zoom", float-expr, "at", int-x, int-y, [ "over", int-ms ]
+                 | "camera", "reset", [ "over", int-ms ] ;
+layer-statement  = "layer", layer-target, number ;
+effect-statement = "effect", "fade", ( "black" | "white" ), [ int-ms ] ;
+layer-target     = "background" | "video" | "character" | "image" | "fog"
+                 | "dialogue" | "controls" | "menu" ;
+```
+
+- `camera zoom <float 0.1..8.0> at <x:int> <y:int> [over <ms>]` — ズーム＋焦点移動。`camera reset [over <ms>]` で復帰
+- `layer <target> <0..7.999>` — 描画レイヤー番号（小数第3位まで）
+- `effect fade <black|white> [<ms>]` — フェード演出
+
+`--only` / `--layer` は `bg`, `show`, `play` の表示系形式としてトークン化される。Checker は利用できる対象を絞り、`--layer` の値が数値で0以上8未満、かつ小数第3位までであることを要求する。`--only` は表示命令の末尾に1回だけ、`--layer` は `--only` がある場合はその前に置く。音声・非視覚再生に `--only` を付けるのはエラー。`play video ...` の blocking/async 省略時の実行モード等、既定値は Parser 文法ではなく解析/ランタイム仕様。
 
 ## 6. 式文法と優先順位
 

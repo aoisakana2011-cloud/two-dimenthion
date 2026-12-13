@@ -369,6 +369,8 @@ struct Engine {
     std::vector<std::pair<int,int>> screenOpacityTargetSizes;
     float overlay = 0;
     float dialogueOpacityOverride = -1.0f;
+    float sayTextScale = 1.0f, sayTextAlpha = -1.0f;
+    SDL_Color sayTextColor{0,0,0,0}; bool sayTextColorSet = false;
     SDL_Color overlayColor{0,0,0,255};
     fs::path root;
     novel::Runtime& runtime;
@@ -880,6 +882,7 @@ struct Engine {
             if(first.rubyId){TTF_SetFontSize(font,rubySize);TTF_SetFontStyle(font,TTF_STYLE_NORMAL);TTF_GetStringSize(font,first.ruby.c_str(),first.ruby.size(),&rubyWidth,&rubyHeight);}
             const float unitWidth=std::max(baseWidth,float(rubyWidth));
             if(cursor>originX&&cursor+unitWidth>originX+wrap){cursor=originX;top+=lineHeight;}
+            const float baseStartX=cursor+(unitWidth-baseWidth)/2;
             if(maxHeight>0&&top>originY+maxHeight)break;
             float gx=cursor+(unitWidth-baseWidth)/2;
             for(size_t j=i;j<std::min(end,count);j++){
@@ -904,7 +907,18 @@ struct Engine {
                 }
                 gx+=m.width;
             }
-            if(first.rubyId&&end<=count)draw(first.ruby,cursor+(unitWidth-rubyWidth)/2,first.rubyLeft?top+biggest+size*.25f:top-rubySize-2,rubySize,TTF_STYLE_NORMAL);
+            if(first.rubyId&&end<=count){
+                const float rubyY=first.rubyLeft?top+biggest+size*.25f:top-rubySize-2;
+                const auto reading=dialogue_text::characters(first.ruby);
+                const float slot=reading.size()>1&&baseWidth>float(rubyWidth)?baseWidth/float(reading.size()):0;
+                if(slot>0){
+                    TTF_SetFontSize(font,rubySize);TTF_SetFontStyle(font,TTF_STYLE_NORMAL);
+                    for(size_t k=0;k<reading.size();k++){
+                        int cw=0,ch=0;TTF_GetStringSize(font,reading[k].c_str(),reading[k].size(),&cw,&ch);
+                        draw(reading[k],baseStartX+float(k)*slot+(slot-float(cw))/2,rubyY,rubySize,TTF_STYLE_NORMAL);
+                    }
+                } else draw(first.ruby,cursor+(unitWidth-rubyWidth)/2,rubyY,rubySize,TTF_STYLE_NORMAL);
+            }
             cursor+=unitWidth;i=end;
         }
         TTF_SetFontStyle(font,TTF_STYLE_NORMAL);
@@ -2043,7 +2057,14 @@ struct Engine {
         else if(sharedPlayerUi) roundedPanel(box,{33,25,35,Uint8(238*dialogOpacity)},{129,81,107,Uint8(255*dialogOpacity)},12);
         else { auto fill=color("dialog.background_color", {33,25,35,238}), border=color("dialog.border_color", {129,81,107,220}), accent=color("dialog.accent_color", {219,137,174,255}); fill.a=Uint8(fill.a*dialogOpacity); border.a=Uint8(border.a*dialogOpacity); accent.a=Uint8(accent.a*dialogOpacity); outlinedPanel(box,fill,border,accent); }
         withThemeFont(speakerFont.empty()?themeFont:speakerFont,[&] { speakerLabel(speaker, box.x + float(number("dialog.speaker_x", 90)), box.y + float(number("dialog.speaker_y", -52)), number("dialog.speaker_size", number("font.size", 24)), color("dialog.speaker_color", textColor)); });
-        withThemeFont(messageFont.empty()?themeFont:messageFont,[&] { dialogueLabel(text, box.x + float(number("dialog.text_x", 190)), box.y + float(number("dialog.text_y", 63)), number("dialog.text_size", number("font.size", 24)), textColor, float(number("dialog.text_width", 844)), float(number("dialog.text_height", 0)), dialogueRevealCount); });
+        withThemeFont(messageFont.empty()?themeFont:messageFont,[&] {
+            int lineSize=number("dialog.text_size",number("font.size",24));
+            if(sayTextScale>0)lineSize=std::max(1,int(std::lround(lineSize*sayTextScale)));
+            auto lineColor=textColor;
+            if(sayTextColorSet)lineColor=sayTextColor;
+            if(sayTextAlpha>=0)lineColor.a=Uint8(std::clamp(float(lineColor.a)*sayTextAlpha,0.0f,255.0f));
+            dialogueLabel(text, box.x + float(number("dialog.text_x", 190)), box.y + float(number("dialog.text_y", 63)), lineSize, lineColor, float(number("dialog.text_width", 844)), float(number("dialog.text_height", 0)), dialogueRevealCount);
+        });
         if (options.empty() && !text.empty()) label("▶", float(width) - 66, float(height) - 68, 34, {230,240,250,210}, 48);
         if (drawControls) drawPlayerControls();
         if (!options.empty()) {
@@ -2883,10 +2904,27 @@ struct Engine {
         }
         else if(name=="say") {
             const float previousOpacity=dialogueOpacityOverride;
-            if(args.size()==4) {
-                const float opacity=args.at(3).get<float>();
-                if(s(2)!="opacity" || !std::isfinite(opacity) || opacity<0 || opacity>1) throw std::runtime_error("行ごとのdialog opacity指定が不正です");
-                dialogueOpacityOverride=opacity;
+            const float previousTextScale=sayTextScale, previousTextAlpha=sayTextAlpha;
+            const auto previousTextColor=sayTextColor; const bool previousTextColorSet=sayTextColorSet;
+            sayTextScale=1.0f; sayTextAlpha=-1.0f; sayTextColorSet=false;
+            for(size_t i=2;i+1<args.size();i+=2) {
+                const auto option=s(i);
+                if(option=="opacity") {
+                    const float opacity=args.at(i+1).get<float>();
+                    if(!std::isfinite(opacity)||opacity<0||opacity>1) throw std::runtime_error("行ごとのdialog opacity指定が不正です");
+                    dialogueOpacityOverride=opacity;
+                } else if(option=="size") {
+                    const float scale=args.at(i+1).get<float>();
+                    if(!std::isfinite(scale)||scale<=0||scale>8) throw std::runtime_error("say sizeは0より大きく8以下で指定してください");
+                    sayTextScale=scale;
+                } else if(option=="alpha") {
+                    const float alpha=args.at(i+1).get<float>();
+                    if(!std::isfinite(alpha)||alpha<0||alpha>1) throw std::runtime_error("say alphaは0から1の範囲で指定してください");
+                    sayTextAlpha=alpha;
+                } else if(option=="color") {
+                    if(!args.at(i+1).is_string()) throw std::runtime_error("say colorは文字列で指定してください");
+                    sayTextColor=screenCssColor(args.at(i+1).get<std::string>(),sayTextColor); sayTextColorSet=true;
+                } else throw std::runtime_error("say optionの指定が不正です");
             }
             speaker=(s(0)=="none" || s(0)=="narrator") ? "" : s(0);
             if(!speaker.empty()) {
@@ -2902,7 +2940,7 @@ struct Engine {
                 dialogueHistoryScroll = 0;
                 if (skipActive) {
                     const bool onlyRead = uiSettingValues.value("ui.skipUnseen",true);
-                    if (!onlyRead || !firstVisit) { next=true; dialogueOpacityOverride=previousOpacity; return; }
+                    if (!onlyRead || !firstVisit) { next=true; dialogueOpacityOverride=previousOpacity; sayTextScale=previousTextScale; sayTextAlpha=previousTextAlpha; sayTextColor=previousTextColor; sayTextColorSet=previousTextColorSet; return; }
                     skipActive=false;
                 }
                 if(!automated)revealDialogueText();
@@ -2913,8 +2951,8 @@ struct Engine {
                     if (autoPlayActive) next=true;
                 } else { next=false; if(automated)pump();else while(!next && !runtime.pendingLoad.is_object())pump(); }
             }
-            catch(...) { dialogueOpacityOverride=previousOpacity; throw; }
-            dialogueOpacityOverride=previousOpacity;
+            catch(...) { dialogueOpacityOverride=previousOpacity; sayTextScale=previousTextScale; sayTextAlpha=previousTextAlpha; sayTextColor=previousTextColor; sayTextColorSet=previousTextColorSet; throw; }
+            dialogueOpacityOverride=previousOpacity; sayTextScale=previousTextScale; sayTextAlpha=previousTextAlpha; sayTextColor=previousTextColor; sayTextColorSet=previousTextColorSet;
         }
         else if(name=="wait") delay(args.at(0).get<int64_t>());
         else if(name=="bg") {

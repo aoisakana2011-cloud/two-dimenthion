@@ -24,6 +24,8 @@
 - [UI設計リファレンス](ui-design-reference.md): UIスキーマ、画面文書、描画・編集工程の詳説です。
 - [標準ライブラリ](../std/README.md): `std/` の関数一覧と利用例です。
 - [Native Player](../native/README.md): C++エンジンのビルドと実行上の注意です。
+- [novelkit API](novelkit-api.md): Python/CLI/MCP から `.tds` プロジェクトを解析・編集するためのオブジェクトモデルとコマンドリファレンスです。
+- [ターミナル用クイックリファレンス](terminal-reference.md): 統合ターミナルから使う `.tds` 構文と `novelkit` コマンドの一覧です。
 - [旧DSLリファレンス](../syntax-draft.md): 過去に作成した構文例・解説です。現行の受理構文・型契約は本書の [syntax-reference.md](syntax-reference.md) と現行Parser/Checkerを参照してください。
 
 ## 設計監査・調査資料

@@ -1,0 +1,15 @@
+[project]
+name = "novelkit"
+version = "0.1.0"
+description = "Python API/CLI for analyzing TDS novel scripts (Novel Script Editor)"
+requires-python = ">=3.10"
+
+[project.scripts]
+tds = "novelkit.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["novelkit*"]

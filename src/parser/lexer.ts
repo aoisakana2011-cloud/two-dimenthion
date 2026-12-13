@@ -1,5 +1,6 @@
 import { Token, TokenType } from './ast';
 
+// 文字列を左から読み、予約語・記号・改行などのTokenへ分割する。
 export class Lexer {
   private offset = 0;
   private line = 1;
